@@ -7,7 +7,7 @@ import { SITE_URL, BRAND } from '../../data/site';
 const sol = MODELS.find((m) => m.id === 'gpt-5.6-sol')!;
 const terra = MODELS.find((m) => m.id === 'gpt-5.6-terra')!;
 const sonnet46 = MODELS.find((m) => m.id === 'claude-sonnet-4.6')!;
-const v4flash = MODELS.find((m) => m.id === 'deepseek-v4-flash')!;
+const v4flash = MODELS.find((m) => m.id === 'deepseek-flash')!;
 
 // Worked example scenarios, computed at build time with the same cost model
 // the interactive calculator uses.
@@ -41,9 +41,9 @@ const scenarioResults = scenarios.map((s) => ({
   rows: savingsTable(s.baseline, MODELS, s.workload),
 }));
 
-// Headline: scenario 1, GPT-5.6 Sol -> DeepSeek V4 Flash
+// Headline: scenario 1, GPT-5.6 Sol -> DeepSeek V4.1 Flash
 const s1 = scenarioResults[0]!;
-const s1Flash = s1.rows.find((r) => r.model.id === 'deepseek-v4-flash')!;
+const s1Flash = s1.rows.find((r) => r.model.id === 'deepseek-flash')!;
 const headlinePct = fmtPct(s1Flash.savingsPct);
 const headlineFrom = fmtUsd(s1.baseCost.total);
 const headlineTo = fmtUsd(s1Flash.cost.total);
@@ -51,15 +51,15 @@ const headlineTo = fmtUsd(s1Flash.cost.total);
 const faqs = [
   {
     q: 'How much can I save by switching from OpenAI GPT-5.6 Sol to DeepSeek V4?',
-    a: `For a typical customer-support workload (100K conversations/month, 60% cache hit rate), switching from GPT-5.6 Sol (${fmtUsd(s1.baseCost.total)}/month) to DeepSeek V4 Flash (${fmtUsd(s1Flash.cost.total)}/month) cuts LLM API spend by ${headlinePct}. DeepSeek V4 Flash lists at $0.14/1M input and $0.28/1M output tokens versus GPT-5.6 Sol at $5.00/1M input and $30.00/1M output (prices verified ${PRICES_VERIFIED_ON}). Actual savings depend on your input/output token mix, cache hit rate and quality requirements — use the calculator above with your own numbers.`,
+    a: `For a typical customer-support workload (100K conversations/month, 60% cache hit rate), switching from GPT-5.6 Sol (${fmtUsd(s1.baseCost.total)}/month) to DeepSeek V4.1 Flash (${fmtUsd(s1Flash.cost.total)}/month) cuts LLM API spend by ${headlinePct}. DeepSeek V4.1 Flash lists at $${v4flash.input.toFixed(2)}/1M input and $${v4flash.output.toFixed(2)}/1M output tokens at peak-hour rates (off-peak is 50% cheaper) versus GPT-5.6 Sol at ${fmtUsd(sol.input)}/1M input and ${fmtUsd(sol.output)}/1M output (prices verified ${PRICES_VERIFIED_ON}). Actual savings depend on your input/output token mix, cache hit rate and quality requirements — use the calculator above with your own numbers.`,
   },
   {
     q: 'Do batch API discounts stack with prompt caching?',
-    a: 'On Anthropic, yes: a cached read inside a batch request is billed at 50% of the 10% cache-read rate, i.e. 5% of the standard input price — up to 95% off input tokens. OpenAI and Google also apply their 50% batch discount on top of cached-input rates. DeepSeek has no batch API and instead relies on automatic caching with a ~98-99% cache-read discount and no cache-write or storage fees.',
+    a: 'On Anthropic, yes: a cached read inside a batch request is billed at 50% of the 10% cache-read rate, i.e. 5% of the standard input price — up to 95% off input tokens. OpenAI and Google also apply their 50% batch discount on top of cached-input rates. DeepSeek has no batch API and instead relies on automatic caching with a ~97-98% cache-read discount and no cache-write or storage fees.',
   },
   {
     q: 'Is the DeepSeek API compatible with the OpenAI SDK?',
-    a: 'Yes. DeepSeek V4 exposes both OpenAI-compatible and Anthropic-compatible endpoints, so most migrations only require changing the base URL, API key and model name. Note that the legacy deepseek-chat and deepseek-reasoner aliases are scheduled for deprecation on 2026-07-24 — target the V4 model names directly.',
+    a: 'Yes. DeepSeek V4 exposes both OpenAI-compatible and Anthropic-compatible endpoints, so most migrations only require changing the base URL, API key and model name. Target the current model names (deepseek-flash, deepseek-v4-pro) directly; the legacy deepseek-v4-flash name is still accepted but is now served and billed as V4.1 Flash.',
   },
   {
     q: 'What hidden costs should I check before switching LLM providers?',
@@ -97,7 +97,7 @@ const schema = [
 ];
 
 const title = `LLM API Migration Savings Calculator — OpenAI vs DeepSeek vs Claude vs Gemini (${PRICES_VERIFIED_ON.slice(0, 7)})`;
-const description = `Estimate how much you save by switching LLM providers. Real workload inputs: token mix, cache hit rate, agent chain depth, batch discounts. GPT-5.6 Sol → DeepSeek V4 Flash cuts a typical support workload ${headlinePct}. Prices verified ${PRICES_VERIFIED_ON}.`;
+const description = `Estimate how much you save by switching LLM providers. Real workload inputs: token mix, cache hit rate, agent chain depth, batch discounts. GPT-5.6 Sol → DeepSeek V4.1 Flash cuts a typical support workload ${headlinePct}. Prices verified ${PRICES_VERIFIED_ON}.`;
 ---
 
 <Base {title} {description} {schema}>
@@ -111,7 +111,7 @@ const description = `Estimate how much you save by switching LLM providers. Real
     <p>
       <strong>Quick answer:</strong> for a typical customer-support workload (100K conversations/month,
       60% prompt-cache hit rate), switching from <strong>OpenAI GPT-5.6 Sol</strong> ({headlineFrom}/month)
-      to <strong>DeepSeek V4 Flash</strong> ({headlineTo}/month) reduces LLM API spend by
+      to <strong>DeepSeek V4.1 Flash</strong> ({headlineTo}/month) reduces LLM API spend by
       <strong class="good">{headlinePct}</strong>. Savings for your workload depend on token mix,
       cache hit rate and quality requirements — enter your numbers below.
     </p>

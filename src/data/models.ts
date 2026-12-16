@@ -2,7 +2,7 @@
 // PRICES_VERIFIED_ON is surfaced on every page that renders this data — AI
 // engines weight content freshness heavily, so bump it on every re-check even
 // when nothing changed.
-export const PRICES_VERIFIED_ON = '2026-07-14';
+export const PRICES_VERIFIED_ON = '2026-12-16';
 
 export interface ModelPricing {
   id: string;
@@ -24,44 +24,94 @@ export interface ModelPricing {
 
 export const MODELS: ModelPricing[] = [
   // ── OpenAI ──────────────────────────────────────────────────────────────
+  // Prices are the "Short" (<=272K input tokens) rates; Long-context rates apply above that.
+  {
+    id: 'gpt-6.3-astra', provider: 'OpenAI', name: 'GPT-6.3 Astra',
+    input: 8.0, output: 40.0, cachedInput: 0.4, batchDiscount: 0.5,
+    contextK: 1050, tier: 'frontier',
+    notes: 'Above 272K input tokens the whole request is billed at $16/$60.',
+  },
+  {
+    id: 'gpt-6.2-sol', provider: 'OpenAI', name: 'GPT-6.2 Sol',
+    input: 2.0, output: 10.0, cachedInput: 0.1, batchDiscount: 0.5,
+    contextK: 1050, tier: 'mid',
+    notes: 'Above 272K input tokens billed at $4/$15.',
+  },
+  {
+    id: 'gpt-6.1-terra', provider: 'OpenAI', name: 'GPT-6.1 Terra',
+    input: 1.0, output: 5.0, cachedInput: 0.05, batchDiscount: 0.5,
+    contextK: 1050, tier: 'mid',
+    notes: 'Above 272K input tokens billed at $2/$7.50.',
+  },
+  {
+    id: 'gpt-6-luna', provider: 'OpenAI', name: 'GPT-6 Luna',
+    input: 0.1, output: 0.5, cachedInput: 0.01, batchDiscount: 0.5,
+    contextK: 1050, tier: 'budget',
+    notes: 'Above 272K input tokens billed at $0.20/$0.75.',
+  },
   {
     id: 'gpt-5.6-sol', provider: 'OpenAI', name: 'GPT-5.6 Sol',
     input: 5.0, output: 30.0, cachedInput: 0.5, batchDiscount: 0.5,
     contextK: 1050, tier: 'frontier',
+    notes: 'Above 272K input tokens billed at $10/$45.',
   },
   {
     id: 'gpt-5.6-terra', provider: 'OpenAI', name: 'GPT-5.6 Terra',
-    input: 2.5, output: 15.0, cachedInput: 0.25, batchDiscount: 0.5,
+    input: 2.0, output: 12.0, cachedInput: 0.2, batchDiscount: 0.5,
     contextK: 1050, tier: 'mid',
+    notes: 'Above 272K input tokens billed at $4/$18.',
   },
   {
     id: 'gpt-5.6-luna', provider: 'OpenAI', name: 'GPT-5.6 Luna',
-    input: 1.0, output: 6.0, cachedInput: 0.1, batchDiscount: 0.5,
+    input: 0.2, output: 1.2, cachedInput: 0.02, batchDiscount: 0.5,
     contextK: 1050, tier: 'budget',
+    notes: 'Above 272K input tokens billed at $0.40/$1.80.',
   },
 
   // ── Anthropic ───────────────────────────────────────────────────────────
+  {
+    id: 'claude-fable-5.2', provider: 'Anthropic', name: 'Claude Fable 5.2',
+    input: 8.0, output: 40.0, cachedInput: 0.2, batchDiscount: 0.5,
+    contextK: 1000, tier: 'frontier',
+    notes: 'Fast Mode is billed at $16/$80.',
+  },
   {
     id: 'claude-fable-5', provider: 'Anthropic', name: 'Claude Fable 5',
     input: 10.0, output: 50.0, cachedInput: 1.0, batchDiscount: 0.5,
     contextK: 1000, tier: 'frontier',
   },
   {
+    id: 'claude-opus-5.5', provider: 'Anthropic', name: 'Claude Opus 5.5',
+    input: 4.0, output: 20.0, cachedInput: 0.2, batchDiscount: 0.5,
+    contextK: 1000, tier: 'frontier',
+    notes: 'Fast Mode is billed at $8/$40.',
+  },
+  {
     id: 'claude-opus-4.8', provider: 'Anthropic', name: 'Claude Opus 4.8',
     input: 5.0, output: 25.0, cachedInput: 0.5, batchDiscount: 0.5,
     contextK: 1000, tier: 'frontier',
-    notes: 'Fast Mode is billed at 2x ($10/$50).',
+  },
+  {
+    id: 'claude-sonnet-5.5', provider: 'Anthropic', name: 'Claude Sonnet 5.5',
+    input: 2.0, output: 10.0, cachedInput: 0.1, batchDiscount: 0.5,
+    contextK: 1000, tier: 'mid',
   },
   {
     id: 'claude-sonnet-5', provider: 'Anthropic', name: 'Claude Sonnet 5',
     input: 2.0, output: 10.0, cachedInput: 0.2, batchDiscount: 0.5,
     contextK: 1000, tier: 'mid',
-    notes: 'Introductory pricing through 2026-08-31; standard pricing is $3/$15 after that.',
+    notes: 'The $2/$10 launch price became the standard price; the scheduled increase to $3/$15 was cancelled.',
   },
   {
     id: 'claude-sonnet-4.6', provider: 'Anthropic', name: 'Claude Sonnet 4.6',
     input: 3.0, output: 15.0, cachedInput: 0.3, batchDiscount: 0.5,
     contextK: 1000, tier: 'mid',
+  },
+  {
+    id: 'claude-haiku-5.5', provider: 'Anthropic', name: 'Claude Haiku 5.5',
+    input: 0.1, output: 0.5, cachedInput: 0.01, batchDiscount: 0.5,
+    contextK: 200, tier: 'budget',
+    notes: 'Prompts over 100K tokens are billed at $0.50/$2.50 (cache reads $0.05).',
   },
   {
     id: 'claude-haiku-4.5', provider: 'Anthropic', name: 'Claude Haiku 4.5',
@@ -70,17 +120,19 @@ export const MODELS: ModelPricing[] = [
   },
 
   // ── DeepSeek ────────────────────────────────────────────────────────────
+  // Peak-hour prices. Off-peak (all hours except weekdays 01:00-04:00 and
+  // 06:00-10:00 UTC) is billed at 50% of these.
   {
     id: 'deepseek-v4-pro', provider: 'DeepSeek', name: 'DeepSeek V4 Pro',
-    input: 0.435, output: 0.87, cachedInput: 0.003625, batchDiscount: 0,
+    input: 1.32, output: 3.96, cachedInput: 0.044, batchDiscount: 0,
     contextK: 1000, tier: 'mid',
-    notes: 'OpenAI- and Anthropic-compatible API. No batch API; relies on automatic caching (99% cache-read discount).',
+    notes: 'Peak-hour price; off-peak is 50% off ($0.66/$1.98). OpenAI- and Anthropic-compatible API. No batch API; relies on automatic caching.',
   },
   {
-    id: 'deepseek-v4-flash', provider: 'DeepSeek', name: 'DeepSeek V4 Flash',
-    input: 0.14, output: 0.28, cachedInput: 0.0028, batchDiscount: 0,
+    id: 'deepseek-flash', provider: 'DeepSeek', name: 'DeepSeek V4.1 Flash',
+    input: 0.3, output: 1.2, cachedInput: 0.006, batchDiscount: 0,
     contextK: 1000, tier: 'budget',
-    notes: 'OpenAI- and Anthropic-compatible API. deepseek-chat / deepseek-reasoner aliases are deprecated 2026-07-24.',
+    notes: 'Peak-hour price; off-peak is 50% off ($0.15/$0.60). Model name deepseek-flash; the legacy deepseek-v4-flash name is served by V4.1 Flash. No batch API.',
   },
 
   // ── Google ──────────────────────────────────────────────────────────────
@@ -91,9 +143,10 @@ export const MODELS: ModelPricing[] = [
     notes: 'Prompts above 200K tokens are billed at $4/$18. Context caching adds a $4.50/1M-tokens/hour storage fee.',
   },
   {
-    id: 'gemini-3.5-flash', provider: 'Google', name: 'Gemini 3.5 Flash',
-    input: 1.5, output: 9.0, cachedInput: 0.15, batchDiscount: 0.5,
+    id: 'gemini-3.8-flash', provider: 'Google', name: 'Gemini 3.8 Flash',
+    input: 0.75, output: 3.75, cachedInput: 0.075, batchDiscount: 0.5,
     contextK: 1000, tier: 'mid',
+    notes: 'Price rises to $1.50/$7.50 (cache $0.15) on 2027-01-01.',
   },
   {
     id: 'gemini-3.1-flash-lite', provider: 'Google', name: 'Gemini 3.1 Flash-Lite',
@@ -106,5 +159,5 @@ export const PRICING_SOURCES = [
   { name: 'OpenAI pricing', url: 'https://developers.openai.com/api/docs/pricing' },
   { name: 'Anthropic pricing', url: 'https://platform.claude.com/docs/en/about-claude/pricing' },
   { name: 'DeepSeek pricing', url: 'https://api-docs.deepseek.com/quick_start/pricing' },
-  { name: 'Gemini API pricing', url: 'https://ai.google.dev/gemini-api/docs/pricing' },
+  { name: 'Gemini API pricing', url: 'https://aistudio.google.com/docs/pricing' },
 ];
