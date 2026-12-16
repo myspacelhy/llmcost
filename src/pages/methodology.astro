@@ -110,8 +110,9 @@ const schema = [
   <ul>
     <li><strong>Cache-write fees</strong> — Anthropic bills cache writes at 1.25× (5-minute TTL) or 2× (1-hour TTL) the input price. Cache-churn-heavy workloads pay materially more than the read-price suggests.</li>
     <li><strong>Cache storage fees</strong> — Google bills context-cache storage per token-hour ($4.50/1M tokens/hour on Pro models) on top of the cache-read price.</li>
-    <li><strong>Long-context surcharges</strong> — Gemini 3.1 Pro doubles input pricing above 200K tokens.</li>
-    <li><strong>Introductory pricing</strong> — Claude Sonnet 5 is $2/$10 through 2026-08-31, then $3/$15. We list current effective prices.</li>
+    <li><strong>Long-context surcharges</strong> — Gemini 3.1 Pro doubles input pricing above 200K tokens; OpenAI bills higher Long rates above 272K input tokens; Claude Haiku 5.5 bills prompts over 100K tokens at 5×.</li>
+    <li><strong>Time-of-day pricing</strong> — DeepSeek bills peak hours (weekdays 01:00–04:00 and 06:00–10:00 UTC) at 2× the off-peak rate. We list the peak price, so off-peak-heavy workloads cost up to 50% less than shown.</li>
+    <li><strong>Scheduled price changes</strong> — Gemini 3.8 Flash rises from $0.75/$3.75 to $1.50/$7.50 on 2027-01-01. We list current effective prices.</li>
     <li><strong>Non-token costs</strong> — hosting, vector storage and observability are out of scope; they routinely exceed token spend at production scale. Human review is modeled only in the <a href="/tools/ai-agent-cost-calculator/">agent cost calculator</a> (minutes × hourly rate for escalated tasks).</li>
   </ul>
 
