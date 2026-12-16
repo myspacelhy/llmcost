@@ -1,0 +1,133 @@
+---
+import Base from '../layouts/Base.astro';
+import { PRICES_VERIFIED_ON, PRICING_SOURCES, MODELS } from '../data/models';
+import { SITE_URL, BRAND } from '../data/site';
+
+const title = 'Methodology — How LLMCosts Computes LLM API Costs';
+const description = `The exact formula, data sources and known simplifications behind ${BRAND}'s LLM cost tools. Prices verified ${PRICES_VERIFIED_ON} against official provider pricing pages.`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: title,
+    dateModified: PRICES_VERIFIED_ON,
+    author: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+    description,
+  },
+];
+---
+
+<Base {title} {description} {schema}>
+  <h1>Methodology</h1>
+  <p class="verified">Last updated <strong>{PRICES_VERIFIED_ON}</strong>.</p>
+
+  <h2>The cost model</h2>
+  <p>Every number on this site is produced by one formula:</p>
+  <div class="answer-box">
+    <p><code>
+      monthly_cost = requests × calls_per_request × (<br />
+      &nbsp;&nbsp;input_tokens × [(1 − cache_hit) × input_price + cache_hit × cached_price]<br />
+      &nbsp;&nbsp;+ output_tokens × output_price<br />
+      ) ÷ 1,000,000 × batch_factor
+    </code></p>
+  </div>
+  <ul>
+    <li><strong>calls_per_request</strong> — agent chains trigger 3–10 internal LLM calls per user request (planning, tool use, validation). A single-pass chatbot is 1.</li>
+    <li><strong>cache_hit</strong> — the share of input tokens served from the provider's prompt cache. Cached reads are billed at ~10% of the input price on OpenAI, Anthropic and Google, and ~1-2% on DeepSeek.</li>
+    <li><strong>batch_factor</strong> — 0.5 when the provider's batch API is used (OpenAI, Anthropic, Google); 1.0 otherwise. On providers that support it, the batch discount stacks with cache reads (Anthropic: 50% × 10% = 5% of list input price).</li>
+  </ul>
+
+  <h2>The agent cost model</h2>
+  <p>
+    The <a href="/tools/ai-agent-cost-calculator/">agent cost calculator</a> extends the formula
+    above. One <em>attempt</em> is a full run of the agent chain (steps × the per-call cost above);
+    failed attempts are retried from scratch up to a maximum:
+  </p>
+  <div class="answer-box">
+    <p><code>
+      task_success = 1 − (1 − p)<sup>n</sup><br />
+      expected_attempts = task_success ÷ p<br />
+      cost_per_successful_task = cost_per_attempt × expected_attempts ÷ task_success<br />
+      monthly_total = tasks × expected_attempts × cost_per_attempt + escalated_tasks × human_minutes ÷ 60 × hourly_rate
+    </code></p>
+  </div>
+  <ul>
+    <li><strong>p</strong> — per-attempt success rate, measured on your own eval set; <strong>n</strong> — max attempts (1 = no retries).</li>
+    <li><strong>Retries re-run the whole chain.</strong> Frameworks that resume from the failed step pay less than this model predicts — treat our number as an upper bound in that case.</li>
+    <li><strong>Escalated tasks</strong> — the (1 − task_success) share that exhausts all attempts and goes to a human. Human fallback is priced in minutes × hourly rate and is often the largest line item.</li>
+    <li><strong>Same success rate across models</strong> in comparison tables — reliability does not transfer between models, so measure before switching.</li>
+  </ul>
+
+  <h2>The per-customer cost model</h2>
+  <p>
+    The <a href="/tools/llm-cost-per-customer-calculator/">per-customer calculator</a> splits the
+    average usage into power users (share <em>s</em> at <em>k</em>× regular usage) and regular
+    users so the blended mean stays at the input value:
+  </p>
+  <div class="answer-box">
+    <p><code>
+      regular_requests = avg_requests ÷ (1 + s × (k − 1))<br />
+      power_user_cost = k × regular_requests × cost_per_request<br />
+      break_even_requests = subscription_price ÷ cost_per_request
+    </code></p>
+  </div>
+  <ul>
+    <li><strong>s, k defaults (10%, 7x)</strong> — a common SaaS usage skew; measure your own distribution once you have per-customer metering.</li>
+    <li><strong>Batch API is not applied</strong> — interactive SaaS traffic is real-time.</li>
+    <li>This is a planning estimate, not attribution: knowing which real account consumed what requires tagging each LLM call with a customer ID and aggregating.</li>
+  </ul>
+
+  <h2>Use-case unit conversions</h2>
+  <p>
+    The <a href="/tools/llm-cost-by-use-case/">use-case picker</a> prices work in natural units by
+    converting each unit to tokens, then applying the formula above. The assumptions (editable in
+    the calculator):
+  </p>
+  <ul>
+    <li><strong>Document extraction / OCR</strong> — 1 page ≈ 1,250 input tokens (a scanned page image ≈ 1,100 tokens + 150 tokens of instructions) and 650 output tokens of structured text; 10% cache hit; batch API where available. Page images are priced at standard input-token rates — actual image tokenization varies by provider and resolution, and document/vision input support must be verified per model.</li>
+    <li><strong>Summarization</strong> — 1 article ≈ 3,200 input tokens (~2,200 words + instructions) and 300 output tokens (~200-word summary); 5% cache hit; batch API where available.</li>
+    <li><strong>RAG generation</strong> — 1 query ≈ 3,500 input tokens (system prompt 400 + retrieved chunks 2,800 + question 300) and 400 output tokens; 60% cache hit (system prompt and hot chunks repeat); real-time. Embedding and vector-store costs are excluded.</li>
+  </ul>
+
+  <h2>Data sources</h2>
+  <p>
+    Prices are taken exclusively from official provider pricing pages and re-verified on the date
+    shown on each tool:
+  </p>
+  <ul>
+    {PRICING_SOURCES.map((s) => (
+      <li><a href={s.url} rel="nofollow">{s.name}</a></li>
+    ))}
+  </ul>
+  <p>
+    We track {MODELS.length} production models across OpenAI, Anthropic, DeepSeek and Google.
+    Preview and limited-availability models are excluded until they carry stable public pricing.
+  </p>
+
+  <h2>Known simplifications</h2>
+  <p>The model intentionally omits charges that are workload-specific. If any of these apply to you, treat our numbers as a lower bound on the cost delta:</p>
+  <ul>
+    <li><strong>Cache-write fees</strong> — Anthropic bills cache writes at 1.25× (5-minute TTL) or 2× (1-hour TTL) the input price. Cache-churn-heavy workloads pay materially more than the read-price suggests.</li>
+    <li><strong>Cache storage fees</strong> — Google bills context-cache storage per token-hour ($4.50/1M tokens/hour on Pro models) on top of the cache-read price.</li>
+    <li><strong>Long-context surcharges</strong> — Gemini 3.1 Pro doubles input pricing above 200K tokens.</li>
+    <li><strong>Introductory pricing</strong> — Claude Sonnet 5 is $2/$10 through 2026-08-31, then $3/$15. We list current effective prices.</li>
+    <li><strong>Non-token costs</strong> — hosting, vector storage and observability are out of scope; they routinely exceed token spend at production scale. Human review is modeled only in the <a href="/tools/ai-agent-cost-calculator/">agent cost calculator</a> (minutes × hourly rate for escalated tasks).</li>
+  </ul>
+
+  <h2>Why we built this</h2>
+  <p>
+    Public answers to "how much does it cost to switch LLM providers" are dominated by wide,
+    non-reproducible ranges. Our position: cost estimates are only useful when they take a
+    <em>workload profile</em> as input — request volume, token mix, cache hit rate, agent chain
+    depth and batch eligibility. That is exactly what the
+    <a href="/tools/llm-migration-savings-calculator/">migration savings calculator</a> does, and
+    every worked example on this site is generated by the same open formula above.
+  </p>
+
+  <h2>Corrections</h2>
+  <p>
+    Found a price that moved before we did? Open an issue or email us — pricing corrections ship
+    the same day.
+  </p>
+</Base>

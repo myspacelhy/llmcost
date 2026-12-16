@@ -1,0 +1,55 @@
+---
+import Base from '../layouts/Base.astro';
+import { BRAND, TAGLINE } from '../data/site';
+import { PRICES_VERIFIED_ON } from '../data/models';
+
+const title = `${BRAND} — ${TAGLINE}`;
+const description = `Free, neutral LLM API cost tools for developers: estimate migration savings across OpenAI, Anthropic, DeepSeek and Google with your real workload profile. Prices verified ${PRICES_VERIFIED_ON}.`;
+---
+
+<Base {title} {description}>
+  <h1>Know what your LLM stack really costs.</h1>
+  <p>
+    {BRAND} builds free, neutral cost tools for teams running LLMs in production. No vendor
+    affiliation, one open formula, prices re-verified against official pricing pages
+    (last check: {PRICES_VERIFIED_ON}).
+  </p>
+
+  <h2>Tools</h2>
+  <div class="answer-box">
+    <p>
+      <strong><a href="/tools/llm-migration-savings-calculator/">LLM API Migration Savings Calculator</a></strong><br />
+      How much would you save switching from OpenAI to DeepSeek, Claude or Gemini? Enter your
+      request volume, token mix, cache hit rate and agent chain depth — get a ranked savings table
+      with effective prices after cache and batch discounts.
+    </p>
+  </div>
+  <div class="answer-box">
+    <p>
+      <strong><a href="/tools/ai-agent-cost-calculator/">AI Agent Cost Calculator</a></strong><br />
+      What does a production agent really cost per <em>successful</em> task? Chain depth, retries,
+      first-attempt success rate and human-escalation minutes turn token prices into honest unit
+      economics — compared across every model we track.
+    </p>
+  </div>
+  <div class="answer-box">
+    <p>
+      <strong><a href="/tools/llm-cost-by-use-case/">LLM Cost by Use Case</a></strong><br />
+      Which model for the job, priced in your units: document extraction ($ per 1,000 pages),
+      summarization ($ per 1,000 articles) and RAG generation (monthly at your query volume) —
+      ranked tables plus which quality tier each use case actually needs.
+    </p>
+  </div>
+  <div class="answer-box">
+    <p>
+      <strong><a href="/tools/llm-cost-per-customer-calculator/">LLM Cost per Customer Calculator</a></strong><br />
+      AI SaaS unit economics: what your feature costs per average customer vs per power user,
+      LLM cost as a share of your subscription price, and the request volume where a $29 plan
+      goes underwater.
+    </p>
+  </div>
+
+  <p class="note">
+    Methodology, formula and known simplifications: <a href="/methodology/">how we compute costs</a>.
+  </p>
+</Base>

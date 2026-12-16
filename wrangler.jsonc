@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "holy-dawn-9e86",
+  "account_id": "3dea0590a8cf0df872d1f43a5432f6d8",
+  "compatibility_date": "2026-07-07",
+  "assets": {
+    "directory": "./dist"
+  }
+}

@@ -1,0 +1,347 @@
+---
+import Base from '../../layouts/Base.astro';
+import { MODELS, PRICES_VERIFIED_ON, PRICING_SOURCES } from '../../data/models';
+import { customerCost, customerTable, type CustomerWorkload } from '../../lib/customerCost';
+import { fmtUsd, fmtPct } from '../../lib/cost';
+import { SITE_URL, BRAND } from '../../data/site';
+
+const sonnet5 = MODELS.find((m) => m.id === 'claude-sonnet-5')!;
+
+// Baseline scenario: a $29/month AI-assisted SaaS feature.
+const baseWorkload: CustomerWorkload = {
+  customers: 1000,
+  requestsPerCustomer: 200,
+  callsPerRequest: 2,
+  inputTokensPerCall: 1500,
+  outputTokensPerCall: 400,
+  cacheHitRate: 0.6,
+  powerUserShare: 0.1,
+  powerUserMultiplier: 7,
+  pricePerCustomer: 29,
+};
+
+const base = customerCost(sonnet5, baseWorkload);
+const rows = customerTable(MODELS, baseWorkload);
+
+const hAvg = fmtUsd(base.avgCustomerCost);
+const hPower = fmtUsd(base.powerUserCost);
+const hAvgRatio = fmtPct(base.avgCostToPriceRatio * 100);
+const hPowerRatio = fmtPct(base.powerUserCostToPriceRatio * 100);
+const hSpendShare = fmtPct(base.powerUserSpendShare * 100);
+
+// Price-tier sensitivity: at which usage level does each common price point go underwater?
+const tiers = [9, 19, 29, 49, 99];
+const tierRows = tiers.map((price) => ({
+  price,
+  breakEven: customerCost(sonnet5, { ...baseWorkload, pricePerCustomer: price }).breakEvenRequests,
+}));
+
+const faqs = [
+  {
+    q: 'How much does an AI feature cost per customer per month?',
+    a: `For a typical AI-assisted SaaS feature (200 requests/customer/month, 2 LLM calls per request, 1,500 input / 400 output tokens per call, 60% prompt-cache hit rate) on Claude Sonnet 5, the average customer costs ${hAvg}/month in LLM spend — ${hAvgRatio} of a $29 subscription. But averages mislead: with a typical usage skew (10% power users at 7x usage), your top decile costs ${hPower}/month each (${hPowerRatio} of the price). Prices verified ${PRICES_VERIFIED_ON}; enter your own numbers in the calculator above.`,
+  },
+  {
+    q: 'How do I calculate LLM cost per customer without an observability stack?',
+    a: 'Multiply per-request cost by requests per customer: cost_per_request = calls_per_request × (input_tokens × effective_input_price + output_tokens × output_price) ÷ 1M, where effective input price blends cache hits at ~10% of list price. This gives a solid planning estimate. For actual attribution you eventually need per-customer metering — tag each API call with a customer ID and aggregate — which is exactly the gap between provider dashboards (org-level totals only) and enterprise FinOps platforms.',
+  },
+  {
+    q: 'What share of my LLM bill do power users consume?',
+    a: `With the common 10%-of-users-at-7x-usage skew, the top 10% of customers consume ${hSpendShare} of total LLM spend. The practical consequences: (1) average cost per customer understates tail risk — price and rate-limit for the tail, not the mean; (2) a flat subscription quietly loses money on heavy accounts long before the blended margin shows it; (3) usage caps or overage pricing on the top decile protect margin with minimal churn exposure.`,
+  },
+  {
+    q: 'At what usage does a $29/month AI subscription lose money?',
+    a: `On Claude Sonnet 5 with this workload shape (2 calls/request, 1,500 in / 400 out tokens, 60% cache), the LLM cost of one request is ${fmtUsd(base.costPerRequest)}, so a $29 subscription breaks even at ${Math.round(customerCost(sonnet5, { ...baseWorkload, pricePerCustomer: 29 }).breakEvenRequests).toLocaleString('en-US')} requests/month. A $9 tier breaks even at ${Math.round(tierRows[0]!.breakEven).toLocaleString('en-US')} requests. Margin planning rule of thumb: keep average LLM cost under 20% of subscription price so the power-user tail stays profitable.`,
+  },
+  {
+    q: 'Should I meter and bill AI usage per customer?',
+    a: 'Once any single customer\'s LLM cost approaches your gross-margin target, yes. Common patterns, in order of adoption: monthly usage caps with soft limits (simplest), credit packs, per-seat AI add-on pricing, and true usage-based billing. The prerequisite for all of them is per-customer cost attribution — knowing which account consumed what — which provider dashboards do not give you.',
+  },
+  {
+    q: 'Which model should power a $19-49/month AI SaaS feature?',
+    a: `Work backwards from price × 20% target: at $29/month that is a ~$6 LLM budget per customer. With this workload shape, mid-tier models (Claude Sonnet 5 at ${hAvg}, Gemini 3.1 Pro, GPT-5.6 Terra) fit comfortably; frontier models (GPT-5.6 Sol, Claude Fable 5) blow the budget on power users alone. Budget models (DeepSeek V4, GPT-5.6 Luna) leave the most margin but test quality on your own eval set first — the ranked table above compares all of them under identical assumptions.`,
+  },
+];
+
+const toolUrl = `${SITE_URL}/tools/llm-cost-per-customer-calculator/`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'LLM Cost per Customer Calculator — AI SaaS Unit Economics',
+    url: toolUrl,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Web',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description: `Free calculator for AI SaaS unit economics: LLM cost per customer per month, power-user cost skew, cost-to-price ratio and break-even request volume, across OpenAI, Anthropic, DeepSeek and Google models. Prices verified ${PRICES_VERIFIED_ON}.`,
+    publisher: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
+
+const title = `LLM Cost per Customer Calculator — AI SaaS Unit Economics (${PRICES_VERIFIED_ON.slice(0, 7)})`;
+const description = `What does your AI feature cost per customer? Average vs power-user LLM cost, cost-to-price ratio, and the request volume where a $29 subscription goes underwater. Prices verified ${PRICES_VERIFIED_ON}.`;
+---
+
+<Base {title} {description} {schema}>
+  <h1>LLM Cost per Customer: AI SaaS Unit Economics</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong> against official provider pricing pages.
+    Methodology and formula: <a href="/methodology/">how these numbers are computed</a>.
+  </p>
+
+  <div class="answer-box">
+    <p>
+      <strong>Quick answer:</strong> a typical AI-assisted SaaS feature (200 requests/customer/month,
+      2-call chain, 60% cache hit rate) on <strong>Claude Sonnet 5</strong> costs
+      <strong>{hAvg} per average customer</strong> — {hAvgRatio} of a $29 subscription. But with the
+      usual usage skew (10% of users at 7x usage), a <strong>power user costs {hPower}/month</strong>
+      ({hPowerRatio} of price), and the top decile consumes <strong>{hSpendShare}</strong> of your
+      entire LLM bill. Price for the tail, not the average — enter your numbers below.
+    </p>
+  </div>
+
+  <h2 id="calculator">Your feature's economics</h2>
+  <form id="calc" class="calc-grid">
+    <label>Model
+      <select id="f-model">
+        {MODELS.map((m) => (
+          <option value={m.id} selected={m.id === 'claude-sonnet-5'}>{m.provider} {m.name}</option>
+        ))}
+      </select>
+    </label>
+    <label>Active customers
+      <input type="number" id="f-customers" min="1" value="1000" />
+    </label>
+    <label>AI requests per customer / month
+      <input type="number" id="f-requests" min="1" value="200" />
+    </label>
+    <label>LLM calls per request <span class="note">(agents: 3–10)</span>
+      <input type="number" id="f-calls" min="1" step="1" value="2" />
+    </label>
+    <label>Avg input tokens per call
+      <input type="number" id="f-input" min="1" value="1500" />
+    </label>
+    <label>Avg output tokens per call
+      <input type="number" id="f-output" min="1" value="400" />
+    </label>
+    <label>Prompt-cache hit rate: <output id="f-cache-out">60%</output>
+      <input type="range" id="f-cache" min="0" max="95" step="5" value="60" />
+    </label>
+    <label>Power users (share of customers): <output id="f-pshare-out">10%</output>
+      <input type="range" id="f-pshare" min="0" max="30" step="1" value="10" />
+    </label>
+    <label>Power-user usage multiple <span class="note">(x average-user baseline)</span>
+      <input type="number" id="f-pmult" min="1" max="100" step="1" value="7" />
+    </label>
+    <label>Subscription price per customer (USD/month)
+      <input type="number" id="f-price" min="0" value="29" />
+    </label>
+  </form>
+
+  <div id="calc-result">
+    <noscript>
+      <p class="note">
+        The interactive calculator needs JavaScript. The static tables below cover the baseline
+        scenario with the exact same formula.
+      </p>
+    </noscript>
+  </div>
+
+  <h2>Average customer cost by model (baseline scenario)</h2>
+  <p class="note">
+    1,000 customers, 200 requests/customer/month, 2 LLM calls per request, 1,500 input / 400 output
+    tokens per call, 60% cache hit rate, 10% power users at 7x usage, $29/month price. Real-time
+    traffic — batch API does not apply.
+  </p>
+  <table>
+    <thead>
+      <tr><th>Model</th><th>Avg customer / month</th><th>Power user / month</th><th>% of $29 price (avg)</th><th>Total (1,000 customers)</th></tr>
+    </thead>
+    <tbody>
+      {rows.map((r) => (
+        <tr>
+          <td>{r.model.provider} {r.model.name}</td>
+          <td>{fmtUsd(r.cost.avgCustomerCost)}</td>
+          <td class={r.cost.powerUserUnderwater ? 'bad' : ''}>{fmtUsd(r.cost.powerUserCost)}{r.cost.powerUserUnderwater ? ' ⚠' : ''}</td>
+          <td>{fmtPct(r.cost.avgCostToPriceRatio * 100)}</td>
+          <td>{fmtUsd(r.cost.monthlyTotalCost)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">⚠ = a power user's LLM cost alone exceeds the $29 subscription — that account loses money.</p>
+
+  <h2>Break-even usage by price tier</h2>
+  <p>
+    Requests per month at which one customer's LLM cost (Claude Sonnet 5, same workload shape)
+    equals their subscription — beyond this they are underwater before any other cost:
+  </p>
+  <table>
+    <thead>
+      <tr><th>Price tier</th><th>Break-even requests / month</th><th>≈ per working day</th></tr>
+    </thead>
+    <tbody>
+      {tierRows.map((t) => (
+        <tr>
+          <td>${t.price}/month</td>
+          <td>{Math.round(t.breakEven).toLocaleString('en-US')}</td>
+          <td>{Math.round(t.breakEven / 22).toLocaleString('en-US')}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">
+    Rule of thumb: keep <em>average</em> LLM cost under 20% of subscription price, so the power-user
+    tail stays profitable without usage caps.
+  </p>
+
+  <div class="answer-box" id="attribution">
+    <p>
+      <strong>This calculator estimates — it doesn't meter.</strong> Knowing which real account
+      consumed what requires per-customer cost attribution: tagging every LLM call with a customer
+      ID and aggregating. Provider dashboards only show org-level totals; enterprise FinOps
+      platforms start at hundreds per month. We're building a lightweight per-customer cost
+      dashboard for exactly this gap — <a href="mailto:hello@llmcosts.dev?subject=Cost%20attribution%20dashboard%20early%20access">email us for early access</a>
+      and tell us your stack.
+    </p>
+  </div>
+
+  <p class="note">
+    Sources: {PRICING_SOURCES.map((s, i) => (
+      <>{i > 0 && ' · '}<a href={s.url} rel="nofollow">{s.name}</a></>
+    ))}. Per-token prices and model caveats:
+    <a href="/tools/llm-migration-savings-calculator/"> migration savings calculator</a> ·
+    <a href="/methodology/"> methodology</a>. Running an agent chain? Price retries with the
+    <a href="/tools/ai-agent-cost-calculator/"> agent cost calculator</a>.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  {faqs.map((f) => (
+    <section>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </section>
+  ))}
+
+  <style>
+    .calc-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      gap: 0.9rem 1.2rem; background: var(--bg-soft);
+      border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem 1.2rem;
+    }
+    .calc-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+    .calc-grid input[type='number'], .calc-grid select {
+      font: inherit; font-weight: 400; padding: 0.45rem 0.55rem;
+      border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    }
+    #calc-result { margin-top: 1rem; }
+  </style>
+
+  <script>
+    import { MODELS } from '../../data/models';
+    import { customerCost, customerTable, type CustomerWorkload } from '../../lib/customerCost';
+    import { fmtUsd, fmtPct } from '../../lib/cost';
+
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    const result = document.getElementById('calc-result')!;
+    const cacheOut = document.getElementById('f-cache-out')!;
+    const pshareOut = document.getElementById('f-pshare-out')!;
+
+    function readWorkload(): { modelId: string; w: CustomerWorkload } {
+      return {
+        modelId: ($('f-model') as unknown as HTMLSelectElement).value,
+        w: {
+          customers: Number($('f-customers').value) || 0,
+          requestsPerCustomer: Number($('f-requests').value) || 0,
+          callsPerRequest: Number($('f-calls').value) || 1,
+          inputTokensPerCall: Number($('f-input').value) || 0,
+          outputTokensPerCall: Number($('f-output').value) || 0,
+          cacheHitRate: Number($('f-cache').value) / 100,
+          powerUserShare: Number($('f-pshare').value) / 100,
+          powerUserMultiplier: Number($('f-pmult').value) || 1,
+          pricePerCustomer: Number($('f-price').value) || 0,
+        },
+      };
+    }
+
+    function render() {
+      const { modelId, w } = readWorkload();
+      cacheOut.textContent = Math.round(w.cacheHitRate * 100) + '%';
+      pshareOut.textContent = Math.round(w.powerUserShare * 100) + '%';
+      const model = MODELS.find((m) => m.id === modelId)!;
+      const c = customerCost(model, w);
+      const rows = customerTable(MODELS, w);
+      const hasPrice = w.pricePerCustomer > 0;
+
+      const priceBits = hasPrice
+        ? ` (${fmtPct(c.avgCostToPriceRatio * 100)} of your $${w.pricePerCustomer} price; power user: ${fmtPct(c.powerUserCostToPriceRatio * 100)}${c.powerUserUnderwater ? ' — <strong class="bad">underwater</strong>' : ''}). ` +
+          `Break-even at <strong>${Math.round(c.breakEvenRequests).toLocaleString('en-US')} requests/month</strong>.`
+        : '.';
+
+      const rowsHtml = rows
+        .map((r) => {
+          const self = r.model.id === modelId ? ' style="background: var(--bg-soft)"' : '';
+          const uw = hasPrice && r.cost.powerUserUnderwater;
+          return `<tr${self}><td>${r.model.provider} ${r.model.name}</td>` +
+            `<td>${fmtUsd(r.cost.avgCustomerCost)}</td>` +
+            `<td${uw ? ' class="bad"' : ''}>${fmtUsd(r.cost.powerUserCost)}${uw ? ' ⚠' : ''}</td>` +
+            (hasPrice ? `<td>${fmtPct(r.cost.avgCostToPriceRatio * 100)}</td>` : '') +
+            `<td>${fmtUsd(r.cost.monthlyTotalCost)}</td></tr>`;
+        })
+        .join('');
+
+      result.innerHTML =
+        `<div class="answer-box"><p><strong>${model.provider} ${model.name}</strong>: ` +
+        `average customer <strong>${fmtUsd(c.avgCustomerCost)}/month</strong>, ` +
+        `power user <strong>${fmtUsd(c.powerUserCost)}/month</strong>${priceBits}<br/>` +
+        `<span class="note">Top ${Math.round(w.powerUserShare * 100)}% of customers consume ` +
+        `${fmtPct(c.powerUserSpendShare * 100)} of your ${fmtUsd(c.monthlyTotalCost)} monthly LLM bill.</span></p></div>` +
+        `<table><thead><tr><th>Model</th><th>Avg customer</th><th>Power user</th>` +
+        (hasPrice ? `<th>% of price (avg)</th>` : '') +
+        `<th>Total / month</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+
+      const params = new URLSearchParams({
+        model: modelId,
+        cust: String(w.customers),
+        req: String(w.requestsPerCustomer),
+        calls: String(w.callsPerRequest),
+        in: String(w.inputTokensPerCall),
+        out: String(w.outputTokensPerCall),
+        cache: String(Math.round(w.cacheHitRate * 100)),
+        pshare: String(Math.round(w.powerUserShare * 100)),
+        pmult: String(w.powerUserMultiplier),
+        price: String(w.pricePerCustomer),
+      });
+      history.replaceState(null, '', '?' + params.toString());
+    }
+
+    // Restore state from a shared URL
+    const q = new URLSearchParams(location.search);
+    if (q.has('model')) {
+      const sel = document.getElementById('f-model') as HTMLSelectElement;
+      if (MODELS.some((m) => m.id === q.get('model'))) sel.value = q.get('model')!;
+      if (q.get('cust')) $('f-customers').value = q.get('cust')!;
+      if (q.get('req')) $('f-requests').value = q.get('req')!;
+      if (q.get('calls')) $('f-calls').value = q.get('calls')!;
+      if (q.get('in')) $('f-input').value = q.get('in')!;
+      if (q.get('out')) $('f-output').value = q.get('out')!;
+      if (q.get('cache')) $('f-cache').value = q.get('cache')!;
+      if (q.get('pshare')) $('f-pshare').value = q.get('pshare')!;
+      if (q.get('pmult')) $('f-pmult').value = q.get('pmult')!;
+      if (q.get('price')) $('f-price').value = q.get('price')!;
+    }
+
+    document.getElementById('calc')!.addEventListener('input', render);
+    render();
+  </script>
+</Base>

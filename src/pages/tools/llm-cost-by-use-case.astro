@@ -1,0 +1,302 @@
+---
+import Base from '../../layouts/Base.astro';
+import { MODELS, PRICES_VERIFIED_ON, PRICING_SOURCES } from '../../data/models';
+import { USE_CASES, inputsFromProfile, useCaseTable } from '../../lib/useCaseCost';
+import { fmtUsd } from '../../lib/cost';
+import { SITE_URL, BRAND } from '../../data/site';
+
+// Static ranked tables per use case, computed at build time with the same
+// cost model the interactive calculator ships to the browser.
+const sections = USE_CASES.map((uc) => {
+  const inputs = inputsFromProfile(uc);
+  const rows = useCaseTable(MODELS, inputs);
+  return { uc, inputs, rows, cheapest: rows[0]!, midtier: rows.find((r) => r.model.tier === 'mid')! };
+});
+
+const [ocr, summ, rag] = sections as [typeof sections[0], typeof sections[0], typeof sections[0]];
+const ocrSpread = (ocr.rows[ocr.rows.length - 1]!.per1K / ocr.cheapest.per1K).toFixed(0);
+
+const unitPlural = { page: 'pages', article: 'articles', query: 'queries' } as const;
+const anchors = { ocr: 'document-extraction', summarization: 'summarization', rag: 'rag' } as const;
+
+// Quality guidance per use case — the reason "cheapest" is not the whole answer.
+const guidance: Record<string, string> = {
+  ocr: 'Budget models handle clean, single-column scans well. Complex layouts (tables, multi-column, handwriting) usually justify a mid-tier model — extraction errors are expensive to catch downstream. Verify document/vision input support per provider before committing; DeepSeek in particular should be tested on your own PDFs first.',
+  summarization: 'Summarization is the most forgiving use case — budget models are usually sufficient for single-document summaries. Move up a tier for multi-document synthesis or when factual-consistency requirements are strict.',
+  rag: 'The generator mostly rephrases retrieved evidence, so mid-tier models are the sweet spot: budget models hallucinate more on synthesis across chunks, frontier models rarely improve grounded answers enough to justify 3-10x the price. Spend the difference on better retrieval instead.',
+};
+
+const faqs = [
+  {
+    q: 'How much does LLM-based OCR / document extraction cost per 1,000 pages?',
+    a: `From ${fmtUsd(ocr.cheapest.per1K)} per 1,000 pages on ${ocr.cheapest.model.provider} ${ocr.cheapest.model.name} to ${fmtUsd(ocr.rows[ocr.rows.length - 1]!.per1K)} on ${ocr.rows[ocr.rows.length - 1]!.model.provider} ${ocr.rows[ocr.rows.length - 1]!.model.name} — a ${ocrSpread}x spread for the same job (assumptions: ~1,250 input tokens per page image, 650 output tokens of structured text, batch API where available; prices verified ${PRICES_VERIFIED_ON}). A mid-tier pick like ${ocr.midtier.model.provider} ${ocr.midtier.model.name} runs ${fmtUsd(ocr.midtier.per1K)} per 1,000 pages and is the safer default for complex layouts.`,
+  },
+  {
+    q: 'What is the cheapest model for summarizing 1,000 articles?',
+    a: `${summ.cheapest.model.provider} ${summ.cheapest.model.name} at ${fmtUsd(summ.cheapest.per1K)} per 1,000 articles (~3,200 input / 300 output tokens per article, batch API where available, verified ${PRICES_VERIFIED_ON}). Batch discounts reshuffle this ranking: models with a 50% batch discount can undercut nominally cheaper models without a batch API — check the full table for both orderings.`,
+  },
+  {
+    q: 'How much does RAG cost per month at 100,000 queries?',
+    a: `Generation cost ranges from ${fmtUsd(rag.cheapest.monthly)}/month on ${rag.cheapest.model.provider} ${rag.cheapest.model.name} to about ${fmtUsd(rag.midtier.monthly)}/month on a mid-tier model like ${rag.midtier.model.provider} ${rag.midtier.model.name} (3,500 input / 400 output tokens per query, 60% prompt-cache hit rate on the system prompt and hot chunks). Embedding and vector-store costs are excluded — at this scale they are typically a small fraction of generation spend.`,
+  },
+  {
+    q: 'Why does the prompt-cache hit rate differ so much between use cases?',
+    a: 'Because the share of repeated input differs. RAG re-sends the same system prompt and frequently-retrieved chunks on every query (we assume 60% cached). OCR and summarization feed mostly novel content — only the instruction template repeats (5-10%). Since cached input is billed at ~10% of list price (~1% on DeepSeek), cache-heavy use cases favor providers with strong caching more than the headline price table suggests.',
+  },
+  {
+    q: 'Should I use a frontier model for OCR or summarization?',
+    a: 'Rarely. Extraction and summarization are constrained tasks where mid-tier and budget models perform close to frontier models on standard content, at 5-70x lower cost. Frontier models earn their price on open-ended reasoning, complex synthesis and agentic work. Run a 100-document eval on a budget model first; upgrade only where it measurably fails.',
+  },
+  {
+    q: 'Is classic OCR software cheaper than LLM-based extraction?',
+    a: 'For plain text detection on clean scans, dedicated OCR services are usually cheaper and remain the right tool. LLM-based extraction wins when you need structured output in one step: key-value pairs, table extraction to JSON, cross-field validation, or handling messy layouts — replacing an OCR-plus-parsing pipeline with a single call. Compare against the total cost of that pipeline, not the OCR line item alone.',
+  },
+];
+
+const toolUrl = `${SITE_URL}/tools/llm-cost-by-use-case/`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'LLM Cost by Use Case — OCR, Summarization & RAG Model Picker',
+    url: toolUrl,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Web',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description: `Free model picker that prices LLM use cases in natural units: document extraction (USD per 1,000 pages), summarization (USD per 1,000 articles) and RAG generation (monthly cost at your query volume), ranked across OpenAI, Anthropic, DeepSeek and Google models with cache and batch discounts applied. Prices verified ${PRICES_VERIFIED_ON}.`,
+    publisher: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
+
+const title = `LLM Cost by Use Case: OCR, Summarization & RAG Model Picker (${PRICES_VERIFIED_ON.slice(0, 7)})`;
+const description = `Which model should you use, priced in your units: document extraction from ${fmtUsd(ocr.cheapest.per1K)}/1K pages, summarization from ${fmtUsd(summ.cheapest.per1K)}/1K articles, RAG from ${fmtUsd(rag.cheapest.monthly)}/month at 100K queries. Prices verified ${PRICES_VERIFIED_ON}.`;
+---
+
+<Base {title} {description} {schema}>
+  <h1>LLM Cost by Use Case: OCR, Summarization &amp; RAG</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong> against official provider pricing pages.
+    Methodology and formula: <a href="/methodology/">how these numbers are computed</a>.
+  </p>
+
+  <div class="answer-box">
+    <p>
+      <strong>Quick answer</strong> (cheapest capable model per use case, prices verified {PRICES_VERIFIED_ON}):
+    </p>
+    <ul>
+      <li><a href={`#${anchors.ocr}`}>Document extraction</a>: <strong>{ocr.cheapest.model.provider} {ocr.cheapest.model.name}</strong> at <strong>{fmtUsd(ocr.cheapest.per1K)} per 1,000 pages</strong> — the frontier option costs {ocrSpread}x more for the same job.</li>
+      <li><a href={`#${anchors.summarization}`}>Summarization</a>: <strong>{summ.cheapest.model.provider} {summ.cheapest.model.name}</strong> at <strong>{fmtUsd(summ.cheapest.per1K)} per 1,000 articles</strong> (batch API).</li>
+      <li><a href={`#${anchors.rag}`}>RAG generation</a>: <strong>{rag.cheapest.model.provider} {rag.cheapest.model.name}</strong> at <strong>{fmtUsd(rag.cheapest.monthly)}/month</strong> for 100K queries; mid-tier {rag.midtier.model.name} at {fmtUsd(rag.midtier.monthly)}/month is the quality sweet spot.</li>
+    </ul>
+    <p class="note">
+      Cheapest ≠ best: each section below pairs the ranking with quality guidance. Coding assistants
+      are deliberately out of scope.
+    </p>
+  </div>
+
+  <h2 id="calculator">Price your own volume</h2>
+  <form id="calc" class="calc-grid">
+    <label>Use case
+      <select id="f-usecase">
+        {USE_CASES.map((uc, i) => (
+          <option value={uc.id} selected={i === 0}>{uc.name}</option>
+        ))}
+      </select>
+    </label>
+    <label>Volume per month (<span id="f-unit-label">pages</span>)
+      <input type="number" id="f-volume" min="1" value="50000" />
+    </label>
+    <label>Avg input tokens per <span class="unit-word">page</span>
+      <input type="number" id="f-input" min="1" value="1250" />
+    </label>
+    <label>Avg output tokens per <span class="unit-word">page</span>
+      <input type="number" id="f-output" min="1" value="650" />
+    </label>
+    <label>Prompt-cache hit rate: <output id="f-cache-out">10%</output>
+      <input type="range" id="f-cache" min="0" max="95" step="5" value="10" />
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" id="f-batch" checked />
+      Use batch API where available (50% off, async only)
+    </label>
+  </form>
+
+  <div id="calc-result">
+    <noscript>
+      <p class="note">
+        The interactive calculator needs JavaScript. The ranked tables below cover all three use
+        cases at typical volumes with the exact same formula.
+      </p>
+    </noscript>
+  </div>
+
+  {sections.map(({ uc, inputs, rows, cheapest, midtier }) => (
+    <section id={anchors[uc.id as keyof typeof anchors]}>
+      <h2>{uc.name} — from {fmtUsd(cheapest.per1K)} per 1,000 {unitPlural[uc.unit]}</h2>
+      <p class="note">
+        Assumptions: {inputs.inputTokensPerUnit.toLocaleString('en-US')} input /
+        {' '}{inputs.outputTokensPerUnit.toLocaleString('en-US')} output tokens per {uc.unit},
+        {' '}{Math.round(inputs.cacheHitRate * 100)}% prompt-cache hit rate,
+        {' '}{inputs.useBatch ? 'batch API where available' : 'real-time (no batch)'}.
+        Monthly column priced at {inputs.monthlyVolume.toLocaleString('en-US')} {unitPlural[uc.unit]}/month.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Model</th><th>Per 1,000 {unitPlural[uc.unit]}</th><th>Monthly at {inputs.monthlyVolume.toLocaleString('en-US')}</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr>
+              <td>{r.model.provider} {r.model.name}{inputs.useBatch && r.model.batchDiscount === 0 ? ' (no batch API)' : ''}</td>
+              <td>{fmtUsd(r.per1K)}</td>
+              <td>{fmtUsd(r.monthly)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p><strong>Which tier to pick:</strong> {guidance[uc.id]}</p>
+      {uc.id === 'rag' && (
+        <p class="note">
+          Generation cost only — embedding and vector-store costs are excluded (typically a small
+          fraction at this scale; see <a href="/methodology/">methodology</a>). Running extraction
+          or RAG inside a multi-step agent? Price retries and chain depth with the
+          <a href="/tools/ai-agent-cost-calculator/"> agent cost calculator</a>.
+        </p>
+      )}
+    </section>
+  ))}
+
+  <p class="note">
+    Sources: {PRICING_SOURCES.map((s, i) => (
+      <>{i > 0 && ' · '}<a href={s.url} rel="nofollow">{s.name}</a></>
+    ))}. Per-token prices and model caveats:
+    <a href="/tools/llm-migration-savings-calculator/"> migration savings calculator</a> ·
+    <a href="/methodology/"> methodology</a>.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  {faqs.map((f) => (
+    <section>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </section>
+  ))}
+
+  <style>
+    .calc-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      gap: 0.9rem 1.2rem; background: var(--bg-soft);
+      border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem 1.2rem;
+    }
+    .calc-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+    .calc-grid input[type='number'], .calc-grid select {
+      font: inherit; font-weight: 400; padding: 0.45rem 0.55rem;
+      border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    }
+    .calc-grid .checkbox { flex-direction: row; align-items: center; gap: 0.5rem; }
+    #calc-result { margin-top: 1rem; }
+  </style>
+
+  <script>
+    import { MODELS } from '../../data/models';
+    import { USE_CASES, inputsFromProfile, useCaseTable, type UseCaseInputs } from '../../lib/useCaseCost';
+    import { fmtUsd } from '../../lib/cost';
+
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    const result = document.getElementById('calc-result')!;
+    const cacheOut = document.getElementById('f-cache-out')!;
+    const unitLabel = document.getElementById('f-unit-label')!;
+    const unitWords = document.querySelectorAll('.unit-word');
+    const PLURAL: Record<string, string> = { page: 'pages', article: 'articles', query: 'queries' };
+
+    function currentProfile() {
+      const id = ($('f-usecase') as unknown as HTMLSelectElement).value;
+      return USE_CASES.find((u) => u.id === id)!;
+    }
+
+    function applyProfile() {
+      const p = inputsFromProfile(currentProfile());
+      $('f-volume').value = String(p.monthlyVolume);
+      $('f-input').value = String(p.inputTokensPerUnit);
+      $('f-output').value = String(p.outputTokensPerUnit);
+      $('f-cache').value = String(Math.round(p.cacheHitRate * 100));
+      $('f-batch').checked = p.useBatch;
+    }
+
+    function readInputs(): UseCaseInputs {
+      return {
+        inputTokensPerUnit: Number($('f-input').value) || 0,
+        outputTokensPerUnit: Number($('f-output').value) || 0,
+        cacheHitRate: Number($('f-cache').value) / 100,
+        useBatch: $('f-batch').checked,
+        monthlyVolume: Number($('f-volume').value) || 0,
+      };
+    }
+
+    function render() {
+      const uc = currentProfile();
+      const u = readInputs();
+      cacheOut.textContent = Math.round(u.cacheHitRate * 100) + '%';
+      unitLabel.textContent = PLURAL[uc.unit]!;
+      unitWords.forEach((el) => (el.textContent = uc.unit));
+
+      const rows = useCaseTable(MODELS, u);
+      const best = rows[0]!;
+
+      const rowsHtml = rows
+        .map((r) => {
+          const noBatch = u.useBatch && r.model.batchDiscount === 0 ? ' <span class="note">(no batch API)</span>' : '';
+          return `<tr><td>${r.model.provider} ${r.model.name}${noBatch}</td>` +
+            `<td>${fmtUsd(r.per1K)}</td><td>${fmtUsd(r.monthly)}</td></tr>`;
+        })
+        .join('');
+
+      result.innerHTML =
+        `<div class="answer-box"><p>Cheapest for <strong>${uc.name.toLowerCase()}</strong>: ` +
+        `<strong>${best.model.provider} ${best.model.name}</strong> at ` +
+        `<strong>${fmtUsd(best.per1K)} per 1,000 ${PLURAL[uc.unit]}</strong> — ` +
+        `<strong>${fmtUsd(best.monthly)}/month</strong> at ${u.monthlyVolume.toLocaleString('en-US')} ${PLURAL[uc.unit]}. ` +
+        `<span class="note">Cheapest ≠ best — see the tier guidance below the static tables.</span></p></div>` +
+        `<table><thead><tr><th>Model</th><th>Per 1,000 ${PLURAL[uc.unit]}</th><th>Monthly at ${u.monthlyVolume.toLocaleString('en-US')}</th></tr></thead>` +
+        `<tbody>${rowsHtml}</tbody></table>`;
+
+      const params = new URLSearchParams({
+        uc: uc.id,
+        vol: String(u.monthlyVolume),
+        in: String(u.inputTokensPerUnit),
+        out: String(u.outputTokensPerUnit),
+        cache: String(Math.round(u.cacheHitRate * 100)),
+        batch: u.useBatch ? '1' : '0',
+      });
+      history.replaceState(null, '', '?' + params.toString());
+    }
+
+    // Restore state from a shared URL
+    const q = new URLSearchParams(location.search);
+    if (q.has('uc') && USE_CASES.some((u) => u.id === q.get('uc'))) {
+      (document.getElementById('f-usecase') as HTMLSelectElement).value = q.get('uc')!;
+      applyProfile();
+      if (q.get('vol')) $('f-volume').value = q.get('vol')!;
+      if (q.get('in')) $('f-input').value = q.get('in')!;
+      if (q.get('out')) $('f-output').value = q.get('out')!;
+      if (q.get('cache')) $('f-cache').value = q.get('cache')!;
+      $('f-batch').checked = q.get('batch') === '1';
+    }
+
+    document.getElementById('f-usecase')!.addEventListener('change', () => { applyProfile(); render(); });
+    document.getElementById('calc')!.addEventListener('input', (e) => {
+      if ((e.target as HTMLElement).id !== 'f-usecase') render();
+    });
+    render();
+  </script>
+</Base>

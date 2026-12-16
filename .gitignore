@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+.astro/
+
+# Cloudflare / wrangler
+.wrangler/
+.dev.vars
+
+# environment variables (contains secrets)
+.env
+.env.*
+
+# local tool settings
+.claude/settings.local.json
+
+# scratch reference pages
+a1.html
+onecart_tmp.html
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

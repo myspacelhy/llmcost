@@ -1,0 +1,392 @@
+---
+import Base from '../../layouts/Base.astro';
+import { MODELS, PRICES_VERIFIED_ON, PRICING_SOURCES } from '../../data/models';
+import { agentCost, agentTable, type AgentWorkload } from '../../lib/agentCost';
+import { fmtUsd, fmtPct } from '../../lib/cost';
+import { SITE_URL, BRAND } from '../../data/site';
+
+const sonnet5 = MODELS.find((m) => m.id === 'claude-sonnet-5')!;
+const sol = MODELS.find((m) => m.id === 'gpt-5.6-sol')!;
+const luna = MODELS.find((m) => m.id === 'gpt-5.6-luna')!;
+
+// Worked example scenarios, computed at build time with the same cost model
+// the interactive calculator uses.
+const scenarios: { title: string; slug: string; desc: string; baseline: typeof sonnet5; workload: AgentWorkload }[] = [
+  {
+    title: 'Support-triage agent',
+    slug: 'support-triage',
+    desc: '50,000 tasks/month, 5 LLM calls per attempt, 2,000 input / 250 output tokens per call, 70% prompt-cache hit rate, 90% first-attempt success, up to 2 attempts, failed tasks escalate to a human (6 min at $30/h). Real-time, no batch.',
+    baseline: sonnet5,
+    workload: {
+      tasksPerMonth: 50_000, stepsPerTask: 5, inputTokensPerStep: 2000, outputTokensPerStep: 250,
+      cacheHitRate: 0.7, useBatch: false, successRate: 0.9, maxAttempts: 2,
+      humanMinutesPerEscalation: 6, humanHourlyRate: 30,
+    },
+  },
+  {
+    title: 'Deep research / browsing agent',
+    slug: 'research-agent',
+    desc: '5,000 tasks/month, 12 LLM calls per attempt (long tool-use chains), 4,000 input / 500 output tokens per call, 50% cache hit rate, 75% first-attempt success, up to 3 attempts, escalation 15 min at $40/h. Real-time.',
+    baseline: sol,
+    workload: {
+      tasksPerMonth: 5_000, stepsPerTask: 12, inputTokensPerStep: 4000, outputTokensPerStep: 500,
+      cacheHitRate: 0.5, useBatch: false, successRate: 0.75, maxAttempts: 3,
+      humanMinutesPerEscalation: 15, humanHourlyRate: 40,
+    },
+  },
+  {
+    title: 'Overnight document-extraction agent',
+    slug: 'batch-extraction',
+    desc: '200,000 tasks/month, 3 LLM calls per attempt, 3,000 input / 400 output tokens per call, 30% cache hit rate, 95% first-attempt success, up to 2 attempts, escalation 2 min at $25/h. Batch API enabled.',
+    baseline: luna,
+    workload: {
+      tasksPerMonth: 200_000, stepsPerTask: 3, inputTokensPerStep: 3000, outputTokensPerStep: 400,
+      cacheHitRate: 0.3, useBatch: true, successRate: 0.95, maxAttempts: 2,
+      humanMinutesPerEscalation: 2, humanHourlyRate: 25,
+    },
+  },
+];
+
+const scenarioResults = scenarios.map((s) => ({
+  ...s,
+  base: agentCost(s.baseline, s.workload),
+  rows: agentTable(MODELS, s.workload),
+}));
+
+// Headline: scenario 1 on Claude Sonnet 5
+const s1 = scenarioResults[0]!;
+const hCps = fmtUsd(s1.base.costPerSuccessfulTask);
+const hNaive = fmtUsd(s1.base.costPerAttempt);
+const hLlmMonthly = fmtUsd(s1.base.monthlyLlmCost);
+const hTotalMonthly = fmtUsd(s1.base.monthlyTotalCost);
+const hHumanMonthly = fmtUsd(s1.base.monthlyHumanCost);
+
+// Sensitivity: how per-attempt success rate moves cost per successful task.
+// Scenario-1 workload shape on Claude Sonnet 5, up to 3 attempts.
+const sensRates = [0.6, 0.7, 0.8, 0.9, 0.95, 0.99];
+const sensRows = sensRates.map((rate) => ({
+  rate,
+  cost: agentCost(sonnet5, { ...s1.workload, successRate: rate, maxAttempts: 3 }),
+}));
+const sensBest = sensRows[sensRows.length - 1]!.cost.costPerSuccessfulTask;
+const sensWorst = sensRows[0]!.cost.costPerSuccessfulTask;
+const sensMultiple = (sensWorst / sensBest).toFixed(1);
+
+const faqs = [
+  {
+    q: 'How much does it cost to run an AI agent in production?',
+    a: `For a typical support-triage agent (50,000 tasks/month, 5 LLM calls per attempt, 70% prompt-cache hit rate, 90% first-attempt success, one retry) on Claude Sonnet 5, the LLM bill is about ${hLlmMonthly}/month — ${hCps} per successfully completed task. Adding human fallback for the tasks the agent cannot finish (6 minutes at $30/h) brings the true monthly total to ${hTotalMonthly}. Costs scale linearly with chain depth and task volume; prices verified ${PRICES_VERIFIED_ON}. Use the calculator above with your own workload profile.`,
+  },
+  {
+    q: 'What is cost per successful task and how do I calculate it?',
+    a: 'Cost per successful task = total LLM spend (including every failed attempt and retry) divided by the number of tasks the agent actually completed. Formula: cost_per_attempt × expected_attempts ÷ task_success_rate, where expected_attempts = (1 − (1 − p)^n) ÷ p for per-attempt success rate p and up to n attempts. It is the honest unit economics of an agent — a naive tokens-×-price estimate assumes one attempt and 100% success, and understates real cost by 10-80% for most production agents.',
+  },
+  {
+    q: 'Why do AI agents cost 10-100x more than a chatbot per request?',
+    a: 'Three multipliers stack: (1) chain depth — one task triggers 3-15 internal LLM calls for planning, tool use and validation; (2) context accumulation — each step re-sends the growing conversation and tool results, so input tokens per call are 5-20x a chatbot turn; (3) retries — a 75% first-attempt success rate with 3 attempts means ~1.3 full chain runs per task on average. A 12-step research agent can easily consume 50,000+ input tokens per attempt.',
+  },
+  {
+    q: 'How does success rate change agent economics?',
+    a: `Dramatically, and non-linearly. Holding a 5-step workload constant on Claude Sonnet 5 with up to 3 attempts, dropping per-attempt success from 99% to 60% raises cost per successful task by ${sensMultiple}x — you pay for more retries and divide the spend across fewer completed tasks. Below roughly 70% first-attempt success, engineering work that improves reliability (better prompts, tool descriptions, guardrails) usually returns more than switching to a cheaper model.`,
+  },
+  {
+    q: 'Is a cheaper model always cheaper for agents?',
+    a: 'No. Cost per successful task couples price to reliability: a model at half the token price that drops your first-attempt success from 92% to 70% can end up more expensive once retries and human escalations are counted — human fallback minutes are often the largest line item. Test cheaper models on your own eval set first, then put the measured success rate into this calculator rather than assuming the rate transfers.',
+  },
+  {
+    q: 'Does prompt caching matter for agent costs?',
+    a: 'More than for any other workload. Agents re-send the system prompt, tool definitions and accumulated context on every step, so 50-90% of input tokens are repeats. Cached input is billed at ~10% of the list input price on OpenAI, Anthropic and Google, and ~1% on DeepSeek — at a 70% cache hit rate, effective input price drops to ~37% of list. If your agent framework does not enable prompt caching, that is usually the single largest saving available.',
+  },
+];
+
+const toolUrl = `${SITE_URL}/tools/ai-agent-cost-calculator/`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'AI Agent Cost Calculator — Cost per Successful Task',
+    url: toolUrl,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Web',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description: `Free calculator for the true production cost of AI agents: monthly LLM spend and cost per successful task from chain depth, token mix, prompt-cache hit rate, first-attempt success rate, retries and human-escalation cost. Covers OpenAI, Anthropic, DeepSeek and Google models; prices verified ${PRICES_VERIFIED_ON}.`,
+    publisher: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
+
+const title = `AI Agent Cost Calculator — True Cost per Successful Task (${PRICES_VERIFIED_ON.slice(0, 7)})`;
+const description = `Estimate what a production AI agent really costs: chain depth × retries × human fallback, not just token prices. A typical support agent runs ${hCps} per successful task (${hTotalMonthly}/month all-in). Prices verified ${PRICES_VERIFIED_ON}.`;
+
+const fmtCps = (n: number) => (Number.isFinite(n) ? fmtUsd(n) : '—');
+// Never round a solve rate up to 100% — nothing on this page is guaranteed.
+const fmtSolved = (r: number) => {
+  const pct = r * 100;
+  return pct >= 99.995 ? '>99.99%' : pct >= 99 ? pct.toFixed(2) + '%' : fmtPct(pct);
+};
+---
+
+<Base {title} {description} {schema}>
+  <h1>AI Agent Cost Calculator: Cost per Successful Task</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong> against official provider pricing pages.
+    Methodology and formula: <a href="/methodology/">how these numbers are computed</a>.
+  </p>
+
+  <div class="answer-box">
+    <p>
+      <strong>Quick answer:</strong> a typical production support agent (50K tasks/month, 5-call chain,
+      70% cache hit rate, 90% first-attempt success, one retry) on <strong>Claude Sonnet 5</strong> costs
+      <strong>{hCps} per successful task</strong> — {fmtPct(s1.base.retryPremiumPct)} above the naive
+      single-attempt estimate of {hNaive}. Monthly: <strong>{hLlmMonthly}</strong> in LLM spend plus
+      <strong>{hHumanMonthly}</strong> of human fallback for escalated tasks = <strong>{hTotalMonthly}</strong> all-in.
+      Enter your own workload below.
+    </p>
+  </div>
+
+  <h2 id="calculator">Your agent workload</h2>
+  <form id="calc" class="calc-grid">
+    <label>Model
+      <select name="model" id="f-model">
+        {MODELS.map((m) => (
+          <option value={m.id} selected={m.id === 'claude-sonnet-5'}>{m.provider} {m.name}</option>
+        ))}
+      </select>
+    </label>
+    <label>Tasks per month
+      <input type="number" id="f-tasks" min="1" value="50000" />
+    </label>
+    <label>LLM calls per attempt <span class="note">(chain depth, typical 3–15)</span>
+      <input type="number" id="f-steps" min="1" step="1" value="5" />
+    </label>
+    <label>Avg input tokens per call
+      <input type="number" id="f-input" min="1" value="2000" />
+    </label>
+    <label>Avg output tokens per call
+      <input type="number" id="f-output" min="1" value="250" />
+    </label>
+    <label>Prompt-cache hit rate: <output id="f-cache-out">70%</output>
+      <input type="range" id="f-cache" min="0" max="95" step="5" value="70" />
+    </label>
+    <label>First-attempt success rate: <output id="f-success-out">90%</output>
+      <input type="range" id="f-success" min="5" max="100" step="5" value="90" />
+    </label>
+    <label>Max attempts <span class="note">(1 = no retries)</span>
+      <input type="number" id="f-attempts" min="1" max="10" step="1" value="2" />
+    </label>
+    <label>Human minutes per escalated task
+      <input type="number" id="f-minutes" min="0" value="6" />
+    </label>
+    <label>Human hourly rate (USD)
+      <input type="number" id="f-rate" min="0" value="30" />
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" id="f-batch" />
+      Use batch API where available (50% off, async only)
+    </label>
+  </form>
+
+  <div id="calc-result">
+    <noscript>
+      <p class="note">
+        The interactive calculator needs JavaScript. The worked examples below cover the three most
+        common agent shapes with the exact same formula.
+      </p>
+    </noscript>
+  </div>
+
+  <h2>Success rate moves cost more than model price</h2>
+  <p>
+    Same 5-call support workload on Claude Sonnet 5, up to 3 attempts — only the per-attempt success
+    rate changes. From 99% down to 60%, cost per successful task rises <strong>{sensMultiple}x</strong>,
+    and at 60% first-attempt success, {fmtPct((1 - sensRows[0]!.cost.taskSuccessRate) * 100)} of tasks
+    still exhaust all three attempts and land on a human.
+  </p>
+  <table>
+    <thead>
+      <tr><th>First-attempt success</th><th>Solved within 3 attempts</th><th>Avg attempts per task</th><th>Cost per successful task</th></tr>
+    </thead>
+    <tbody>
+      {sensRows.map((r) => (
+        <tr>
+          <td>{Math.round(r.rate * 100)}%</td>
+          <td>{fmtSolved(r.cost.taskSuccessRate)}</td>
+          <td>{r.cost.expectedAttempts.toFixed(2)}</td>
+          <td>{fmtCps(r.cost.costPerSuccessfulTask)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">
+    Practical rule: below ~70% first-attempt success, reliability engineering (prompts, tool
+    descriptions, guardrails) returns more than switching to a cheaper model.
+  </p>
+
+  <h2>Worked examples</h2>
+  <p>
+    Three common agent shapes, computed with the same formula as the calculator. All models are
+    compared under identical workload and success-rate assumptions — in practice success rates
+    differ by model, so measure yours on an eval set before switching.
+  </p>
+
+  {scenarioResults.map((s) => (
+    <section id={s.slug}>
+      <h3>{s.title} — {s.baseline.provider} {s.baseline.name}: {fmtCps(s.base.costPerSuccessfulTask)} per successful task, {fmtUsd(s.base.monthlyTotalCost)}/month all-in</h3>
+      <p class="note">{s.desc}</p>
+      <table>
+        <thead>
+          <tr><th>Model</th><th>Cost / successful task</th><th>Monthly LLM cost</th><th>Monthly total incl. human fallback</th></tr>
+        </thead>
+        <tbody>
+          {s.rows.slice(0, 6).map((r) => (
+            <tr>
+              <td>{r.model.provider} {r.model.name}{s.workload.useBatch && r.model.batchDiscount === 0 ? ' (no batch API)' : ''}</td>
+              <td>{fmtCps(r.cost.costPerSuccessfulTask)}</td>
+              <td>{fmtUsd(r.cost.monthlyLlmCost)}</td>
+              <td>{fmtUsd(r.cost.monthlyTotalCost)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  ))}
+
+  <p class="note">
+    Sources: {PRICING_SOURCES.map((s, i) => (
+      <>{i > 0 && ' · '}<a href={s.url} rel="nofollow">{s.name}</a></>
+    ))}. Per-token prices and model caveats are listed on the
+    <a href="/tools/llm-migration-savings-calculator/">migration savings calculator</a> and in the
+    <a href="/methodology/">methodology</a>.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  {faqs.map((f) => (
+    <section>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </section>
+  ))}
+
+  <style>
+    .calc-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      gap: 0.9rem 1.2rem; background: var(--bg-soft);
+      border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem 1.2rem;
+    }
+    .calc-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+    .calc-grid input[type='number'], .calc-grid select {
+      font: inherit; font-weight: 400; padding: 0.45rem 0.55rem;
+      border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    }
+    .calc-grid .checkbox { flex-direction: row; align-items: center; gap: 0.5rem; }
+    #calc-result { margin-top: 1rem; }
+  </style>
+
+  <script>
+    import { MODELS } from '../../data/models';
+    import { agentCost, agentTable, type AgentWorkload } from '../../lib/agentCost';
+    import { fmtUsd, fmtPct } from '../../lib/cost';
+
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    const result = document.getElementById('calc-result')!;
+    const cacheOut = document.getElementById('f-cache-out')!;
+    const successOut = document.getElementById('f-success-out')!;
+    const fmtCps = (n: number) => (Number.isFinite(n) ? fmtUsd(n) : '—');
+
+    function readWorkload(): { modelId: string; w: AgentWorkload } {
+      return {
+        modelId: ($('f-model') as unknown as HTMLSelectElement).value,
+        w: {
+          tasksPerMonth: Number($('f-tasks').value) || 0,
+          stepsPerTask: Number($('f-steps').value) || 1,
+          inputTokensPerStep: Number($('f-input').value) || 0,
+          outputTokensPerStep: Number($('f-output').value) || 0,
+          cacheHitRate: Number($('f-cache').value) / 100,
+          useBatch: $('f-batch').checked,
+          successRate: Number($('f-success').value) / 100,
+          maxAttempts: Number($('f-attempts').value) || 1,
+          humanMinutesPerEscalation: Number($('f-minutes').value) || 0,
+          humanHourlyRate: Number($('f-rate').value) || 0,
+        },
+      };
+    }
+
+    function render() {
+      const { modelId, w } = readWorkload();
+      cacheOut.textContent = Math.round(w.cacheHitRate * 100) + '%';
+      successOut.textContent = Math.round(w.successRate * 100) + '%';
+      const model = MODELS.find((m) => m.id === modelId)!;
+      const c = agentCost(model, w);
+      const rows = agentTable(MODELS, w);
+
+      const rowsHtml = rows
+        .map((r) => {
+          const self = r.model.id === modelId ? ' style="background: var(--bg-soft)"' : '';
+          const noBatch = w.useBatch && r.model.batchDiscount === 0 ? ' <span class="note">(no batch API)</span>' : '';
+          return `<tr${self}><td>${r.model.provider} ${r.model.name}${noBatch}</td>` +
+            `<td>${fmtCps(r.cost.costPerSuccessfulTask)}</td>` +
+            `<td>${fmtUsd(r.cost.monthlyLlmCost)}</td>` +
+            `<td>${fmtUsd(r.cost.monthlyTotalCost)}</td></tr>`;
+        })
+        .join('');
+
+      result.innerHTML =
+        `<div class="answer-box"><p><strong>${model.provider} ${model.name}</strong>: ` +
+        `<strong>${fmtCps(c.costPerSuccessfulTask)} per successful task</strong> ` +
+        `<span class="note">(naive single-attempt estimate: ${fmtUsd(c.costPerAttempt)}, retry premium ${fmtPct(c.retryPremiumPct)})</span><br/>` +
+        `Monthly: <strong>${fmtUsd(c.monthlyLlmCost)}</strong> LLM + ` +
+        `<strong>${fmtUsd(c.monthlyHumanCost)}</strong> human fallback ` +
+        `<span class="note">(${Math.round(c.escalatedTasksPerMonth).toLocaleString('en-US')} escalated tasks, ` +
+        `agent solves ${fmtPct(c.taskSuccessRate * 100)})</span> = ` +
+        `<strong>${fmtUsd(c.monthlyTotalCost)}</strong> — ` +
+        `${fmtUsd(c.fullyLoadedCostPerTask)} fully-loaded per task</p></div>` +
+        `<table><thead><tr><th>Model</th><th>Cost / successful task</th><th>Monthly LLM cost</th><th>Monthly total incl. human fallback</th></tr></thead>` +
+        `<tbody>${rowsHtml}</tbody></table>` +
+        `<p class="note">Same success rate assumed for every model — cheaper models often fail more. Measure per-model success on your own eval set, then re-run with that number.</p>`;
+
+      const params = new URLSearchParams({
+        model: modelId,
+        tasks: String(w.tasksPerMonth),
+        steps: String(w.stepsPerTask),
+        in: String(w.inputTokensPerStep),
+        out: String(w.outputTokensPerStep),
+        cache: String(Math.round(w.cacheHitRate * 100)),
+        success: String(Math.round(w.successRate * 100)),
+        attempts: String(w.maxAttempts),
+        min: String(w.humanMinutesPerEscalation),
+        rate: String(w.humanHourlyRate),
+        batch: w.useBatch ? '1' : '0',
+      });
+      history.replaceState(null, '', '?' + params.toString());
+    }
+
+    // Restore state from a shared URL
+    const q = new URLSearchParams(location.search);
+    if (q.has('model')) {
+      const sel = document.getElementById('f-model') as HTMLSelectElement;
+      if (MODELS.some((m) => m.id === q.get('model'))) sel.value = q.get('model')!;
+      if (q.get('tasks')) $('f-tasks').value = q.get('tasks')!;
+      if (q.get('steps')) $('f-steps').value = q.get('steps')!;
+      if (q.get('in')) $('f-input').value = q.get('in')!;
+      if (q.get('out')) $('f-output').value = q.get('out')!;
+      if (q.get('cache')) $('f-cache').value = q.get('cache')!;
+      if (q.get('success')) $('f-success').value = q.get('success')!;
+      if (q.get('attempts')) $('f-attempts').value = q.get('attempts')!;
+      if (q.get('min')) $('f-minutes').value = q.get('min')!;
+      if (q.get('rate')) $('f-rate').value = q.get('rate')!;
+      $('f-batch').checked = q.get('batch') === '1';
+    }
+
+    document.getElementById('calc')!.addEventListener('input', render);
+    render();
+  </script>
+</Base>

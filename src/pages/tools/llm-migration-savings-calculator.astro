@@ -1,0 +1,310 @@
+---
+import Base from '../../layouts/Base.astro';
+import { MODELS, PRICES_VERIFIED_ON, PRICING_SOURCES } from '../../data/models';
+import { monthlyCost, savingsTable, fmtUsd, fmtPct, type Workload } from '../../lib/cost';
+import { SITE_URL, BRAND } from '../../data/site';
+
+const sol = MODELS.find((m) => m.id === 'gpt-5.6-sol')!;
+const terra = MODELS.find((m) => m.id === 'gpt-5.6-terra')!;
+const sonnet46 = MODELS.find((m) => m.id === 'claude-sonnet-4.6')!;
+const v4flash = MODELS.find((m) => m.id === 'deepseek-v4-flash')!;
+
+// Worked example scenarios, computed at build time with the same cost model
+// the interactive calculator uses.
+const scenarios: { title: string; slug: string; desc: string; baseline: typeof sol; workload: Workload }[] = [
+  {
+    title: 'Customer-support chatbot',
+    slug: 'support-chatbot',
+    desc: '100,000 conversations/month, 2 LLM calls per conversation, 1,200 input / 300 output tokens per call, 60% prompt-cache hit rate, real-time (no batch).',
+    baseline: sol,
+    workload: { requestsPerMonth: 100_000, callsPerRequest: 2, inputTokensPerCall: 1200, outputTokensPerCall: 300, cacheHitRate: 0.6, useBatch: false },
+  },
+  {
+    title: 'RAG-powered SaaS feature',
+    slug: 'rag-saas',
+    desc: '1,000,000 requests/month, 1 call per request, 3,000 input / 500 output tokens (retrieved context dominates input), 70% cache hit rate, real-time.',
+    baseline: terra,
+    workload: { requestsPerMonth: 1_000_000, callsPerRequest: 1, inputTokensPerCall: 3000, outputTokensPerCall: 500, cacheHitRate: 0.7, useBatch: false },
+  },
+  {
+    title: 'Overnight document pipeline',
+    slug: 'batch-documents',
+    desc: '2,000,000 documents/month, 1 call per document, 4,000 input / 800 output tokens, 30% cache hit rate, batch API enabled.',
+    baseline: sonnet46,
+    workload: { requestsPerMonth: 2_000_000, callsPerRequest: 1, inputTokensPerCall: 4000, outputTokensPerCall: 800, cacheHitRate: 0.3, useBatch: true },
+  },
+];
+
+const scenarioResults = scenarios.map((s) => ({
+  ...s,
+  baseCost: monthlyCost(s.baseline, s.workload),
+  rows: savingsTable(s.baseline, MODELS, s.workload),
+}));
+
+// Headline: scenario 1, GPT-5.6 Sol -> DeepSeek V4 Flash
+const s1 = scenarioResults[0]!;
+const s1Flash = s1.rows.find((r) => r.model.id === 'deepseek-v4-flash')!;
+const headlinePct = fmtPct(s1Flash.savingsPct);
+const headlineFrom = fmtUsd(s1.baseCost.total);
+const headlineTo = fmtUsd(s1Flash.cost.total);
+
+const faqs = [
+  {
+    q: 'How much can I save by switching from OpenAI GPT-5.6 Sol to DeepSeek V4?',
+    a: `For a typical customer-support workload (100K conversations/month, 60% cache hit rate), switching from GPT-5.6 Sol (${fmtUsd(s1.baseCost.total)}/month) to DeepSeek V4 Flash (${fmtUsd(s1Flash.cost.total)}/month) cuts LLM API spend by ${headlinePct}. DeepSeek V4 Flash lists at $0.14/1M input and $0.28/1M output tokens versus GPT-5.6 Sol at $5.00/1M input and $30.00/1M output (prices verified ${PRICES_VERIFIED_ON}). Actual savings depend on your input/output token mix, cache hit rate and quality requirements — use the calculator above with your own numbers.`,
+  },
+  {
+    q: 'Do batch API discounts stack with prompt caching?',
+    a: 'On Anthropic, yes: a cached read inside a batch request is billed at 50% of the 10% cache-read rate, i.e. 5% of the standard input price — up to 95% off input tokens. OpenAI and Google also apply their 50% batch discount on top of cached-input rates. DeepSeek has no batch API and instead relies on automatic caching with a ~98-99% cache-read discount and no cache-write or storage fees.',
+  },
+  {
+    q: 'Is the DeepSeek API compatible with the OpenAI SDK?',
+    a: 'Yes. DeepSeek V4 exposes both OpenAI-compatible and Anthropic-compatible endpoints, so most migrations only require changing the base URL, API key and model name. Note that the legacy deepseek-chat and deepseek-reasoner aliases are scheduled for deprecation on 2026-07-24 — target the V4 model names directly.',
+  },
+  {
+    q: 'What hidden costs should I check before switching LLM providers?',
+    a: 'Four things routinely eat into headline savings: (1) quality regression — run your own eval set before and after, cheaper models can raise retry and human-escalation rates; (2) cache architecture differences — Anthropic charges cache writes (1.25-2x input price) and Google charges cache storage per hour, so cache-heavy workloads do not transfer 1:1; (3) rate limits and latency SLOs on the cheaper tier; (4) data-residency and compliance requirements, which may rule providers out regardless of price.',
+  },
+  {
+    q: 'Why do AI agents cost more than the per-token price suggests?',
+    a: 'One user request to an agent typically triggers 3-10 internal LLM calls (planning, tool calls, validation), and each step re-sends accumulated context. Multiply your expected per-request cost by the agent chain depth — the calculator has a "calls per request" field for exactly this.',
+  },
+];
+
+const toolUrl = `${SITE_URL}/tools/llm-migration-savings-calculator/`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'LLM API Migration Savings Calculator',
+    url: toolUrl,
+    applicationCategory: 'DeveloperApplication',
+    operatingSystem: 'Web',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    description: `Free calculator that estimates monthly savings from switching LLM API providers (OpenAI, Anthropic, DeepSeek, Google) using your real workload profile: request volume, token mix, cache hit rate, agent chain depth and batch discounts. Prices verified ${PRICES_VERIFIED_ON}.`,
+    publisher: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
+
+const title = `LLM API Migration Savings Calculator — OpenAI vs DeepSeek vs Claude vs Gemini (${PRICES_VERIFIED_ON.slice(0, 7)})`;
+const description = `Estimate how much you save by switching LLM providers. Real workload inputs: token mix, cache hit rate, agent chain depth, batch discounts. GPT-5.6 Sol → DeepSeek V4 Flash cuts a typical support workload ${headlinePct}. Prices verified ${PRICES_VERIFIED_ON}.`;
+---
+
+<Base {title} {description} {schema}>
+  <h1>LLM API Migration Savings Calculator</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong> against official provider pricing pages.
+    Methodology and formula: <a href="/methodology/">how these numbers are computed</a>.
+  </p>
+
+  <div class="answer-box">
+    <p>
+      <strong>Quick answer:</strong> for a typical customer-support workload (100K conversations/month,
+      60% prompt-cache hit rate), switching from <strong>OpenAI GPT-5.6 Sol</strong> ({headlineFrom}/month)
+      to <strong>DeepSeek V4 Flash</strong> ({headlineTo}/month) reduces LLM API spend by
+      <strong class="good">{headlinePct}</strong>. Savings for your workload depend on token mix,
+      cache hit rate and quality requirements — enter your numbers below.
+    </p>
+  </div>
+
+  <h2 id="calculator">Your workload</h2>
+  <form id="calc" class="calc-grid">
+    <label>Current model
+      <select name="baseline" id="f-baseline">
+        {MODELS.map((m) => (
+          <option value={m.id} selected={m.id === 'gpt-5.6-sol'}>{m.provider} {m.name}</option>
+        ))}
+      </select>
+    </label>
+    <label>Requests per month
+      <input type="number" id="f-requests" min="1" value="100000" />
+    </label>
+    <label>LLM calls per request <span class="note">(agents: 3–10)</span>
+      <input type="number" id="f-calls" min="1" step="1" value="2" />
+    </label>
+    <label>Avg input tokens per call
+      <input type="number" id="f-input" min="1" value="1200" />
+    </label>
+    <label>Avg output tokens per call
+      <input type="number" id="f-output" min="1" value="300" />
+    </label>
+    <label>Prompt-cache hit rate: <output id="f-cache-out">60%</output>
+      <input type="range" id="f-cache" min="0" max="95" step="5" value="60" />
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" id="f-batch" />
+      Use batch API where available (50% off, async only)
+    </label>
+  </form>
+
+  <div id="calc-result">
+    <noscript>
+      <p class="note">
+        The interactive calculator needs JavaScript. The worked examples below cover the three most
+        common workload shapes with the exact same formula.
+      </p>
+    </noscript>
+  </div>
+
+  <h2>Current API prices (USD per 1M tokens, verified {PRICES_VERIFIED_ON})</h2>
+  <table>
+    <thead>
+      <tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th><th>Batch discount</th><th>Context</th></tr>
+    </thead>
+    <tbody>
+      {MODELS.map((m) => (
+        <tr>
+          <td>{m.provider} {m.name}</td>
+          <td>${m.input.toFixed(2)}</td>
+          <td>${m.cachedInput < 0.01 ? m.cachedInput.toFixed(4) : m.cachedInput.toFixed(2)}</td>
+          <td>${m.output.toFixed(2)}</td>
+          <td>{m.batchDiscount > 0 ? `${m.batchDiscount * 100}%` : '—'}</td>
+          <td>{m.contextK >= 1000 ? `${(m.contextK / 1000).toFixed(0)}M` : `${m.contextK}K`}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">
+    Sources: {PRICING_SOURCES.map((s, i) => (
+      <>{i > 0 && ' · '}<a href={s.url} rel="nofollow">{s.name}</a></>
+    ))}. Model-specific caveats (long-context surcharges, cache-write fees, introductory pricing)
+    are listed in the <a href="/methodology/">methodology</a>.
+  </p>
+
+  <h2>Worked examples</h2>
+  <p>
+    Three common workload shapes, computed with the same formula as the calculator.
+    Negative savings means the alternative is more expensive than the baseline.
+  </p>
+
+  {scenarioResults.map((s) => (
+    <section id={s.slug}>
+      <h3>{s.title} — baseline {s.baseline.provider} {s.baseline.name} at {fmtUsd(s.baseCost.total)}/month</h3>
+      <p class="note">{s.desc}</p>
+      <table>
+        <thead>
+          <tr><th>Switch to</th><th>Monthly cost</th><th>Savings</th><th>Savings %</th></tr>
+        </thead>
+        <tbody>
+          {s.rows.slice(0, 6).map((r) => (
+            <tr>
+              <td>{r.model.provider} {r.model.name}</td>
+              <td>{fmtUsd(r.cost.total)}</td>
+              <td class={r.savingsUsd >= 0 ? 'good' : 'bad'}>{r.savingsUsd >= 0 ? fmtUsd(r.savingsUsd) : '−' + fmtUsd(-r.savingsUsd)}</td>
+              <td class={r.savingsPct >= 0 ? 'good' : 'bad'}>{fmtPct(r.savingsPct)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  ))}
+
+  <h2>Frequently asked questions</h2>
+  {faqs.map((f) => (
+    <section>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </section>
+  ))}
+
+  <style>
+    .calc-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+      gap: 0.9rem 1.2rem; background: var(--bg-soft);
+      border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem 1.2rem;
+    }
+    .calc-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 600; }
+    .calc-grid input[type='number'], .calc-grid select {
+      font: inherit; font-weight: 400; padding: 0.45rem 0.55rem;
+      border: 1px solid var(--line); border-radius: 6px; background: #fff;
+    }
+    .calc-grid .checkbox { flex-direction: row; align-items: center; gap: 0.5rem; }
+    #calc-result { margin-top: 1rem; }
+  </style>
+
+  <script>
+    import { MODELS } from '../../data/models';
+    import { savingsTable, monthlyCost, fmtUsd, fmtPct, type Workload } from '../../lib/cost';
+
+    const $ = (id: string) => document.getElementById(id) as HTMLInputElement;
+    const result = document.getElementById('calc-result')!;
+    const cacheOut = document.getElementById('f-cache-out')!;
+
+    function readWorkload(): { baselineId: string; w: Workload } {
+      return {
+        baselineId: ($('f-baseline') as unknown as HTMLSelectElement).value,
+        w: {
+          requestsPerMonth: Number($('f-requests').value) || 0,
+          callsPerRequest: Number($('f-calls').value) || 1,
+          inputTokensPerCall: Number($('f-input').value) || 0,
+          outputTokensPerCall: Number($('f-output').value) || 0,
+          cacheHitRate: Number($('f-cache').value) / 100,
+          useBatch: $('f-batch').checked,
+        },
+      };
+    }
+
+    function render() {
+      const { baselineId, w } = readWorkload();
+      cacheOut.textContent = Math.round(w.cacheHitRate * 100) + '%';
+      const baseline = MODELS.find((m) => m.id === baselineId)!;
+      const base = monthlyCost(baseline, w);
+      const rows = savingsTable(baseline, MODELS, w);
+
+      const rowsHtml = rows
+        .map((r) => {
+          const cls = r.savingsUsd >= 0 ? 'good' : 'bad';
+          const noBatch = w.useBatch && r.model.batchDiscount === 0 ? ' <span class="note">(no batch API)</span>' : '';
+          return `<tr><td>${r.model.provider} ${r.model.name}${noBatch}</td>` +
+            `<td>${fmtUsd(r.cost.total)}</td>` +
+            `<td class="${cls}">${r.savingsUsd >= 0 ? fmtUsd(r.savingsUsd) : '−' + fmtUsd(-r.savingsUsd)}</td>` +
+            `<td class="${cls}">${fmtPct(r.savingsPct)}</td></tr>`;
+        })
+        .join('');
+
+      result.innerHTML =
+        `<div class="answer-box"><p>Your current spend on <strong>${baseline.provider} ${baseline.name}</strong>: ` +
+        `<strong>${fmtUsd(base.total)}/month</strong> ` +
+        `<span class="note">(input ${fmtUsd(base.inputCost)}, output ${fmtUsd(base.outputCost)})</span></p></div>` +
+        `<table><thead><tr><th>Switch to</th><th>Monthly cost</th><th>Savings</th><th>Savings %</th></tr></thead>` +
+        `<tbody>${rowsHtml}</tbody></table>`;
+
+      const params = new URLSearchParams({
+        from: baselineId,
+        req: String(w.requestsPerMonth),
+        calls: String(w.callsPerRequest),
+        in: String(w.inputTokensPerCall),
+        out: String(w.outputTokensPerCall),
+        cache: String(Math.round(w.cacheHitRate * 100)),
+        batch: w.useBatch ? '1' : '0',
+      });
+      history.replaceState(null, '', '?' + params.toString());
+    }
+
+    // Restore state from a shared URL
+    const q = new URLSearchParams(location.search);
+    if (q.has('from')) {
+      const sel = document.getElementById('f-baseline') as HTMLSelectElement;
+      if (MODELS.some((m) => m.id === q.get('from'))) sel.value = q.get('from')!;
+      if (q.get('req')) $('f-requests').value = q.get('req')!;
+      if (q.get('calls')) $('f-calls').value = q.get('calls')!;
+      if (q.get('in')) $('f-input').value = q.get('in')!;
+      if (q.get('out')) $('f-output').value = q.get('out')!;
+      if (q.get('cache')) $('f-cache').value = q.get('cache')!;
+      $('f-batch').checked = q.get('batch') === '1';
+    }
+
+    document.getElementById('calc')!.addEventListener('input', render);
+    render();
+  </script>
+</Base>

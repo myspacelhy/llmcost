@@ -1,0 +1,20 @@
+# LLMCosts
+
+> Neutral, always-current LLM API cost tools for developers. One open formula, prices re-verified against official provider pricing pages, no vendor affiliation.
+
+## Tools
+
+- [LLM API Migration Savings Calculator](https://llmcosts.dev/tools/llm-migration-savings-calculator/): Estimate monthly savings from switching between OpenAI, Anthropic, DeepSeek and Google models. Inputs: request volume, LLM calls per request (agent chain depth), input/output token mix, prompt-cache hit rate, batch API usage. Outputs a ranked savings table with effective per-1M-token prices after cache and batch discounts, plus worked examples for support chatbots, RAG SaaS features and batch document pipelines.
+- [AI Agent Cost Calculator](https://llmcosts.dev/tools/ai-agent-cost-calculator/): The true production cost of AI agents — monthly LLM spend and cost per successful task. Inputs: tasks per month, chain depth (LLM calls per attempt), token mix, prompt-cache hit rate, first-attempt success rate, max retry attempts, human minutes and hourly rate for escalated tasks. Outputs cost per successful task (retry premium over the naive estimate), monthly LLM + human-fallback totals, a cross-model ranking, and a success-rate sensitivity table. Worked examples: support-triage agent, deep research/browsing agent, overnight batch document extraction.
+- [LLM Cost by Use Case](https://llmcosts.dev/tools/llm-cost-by-use-case/): Model picker priced in natural units — document extraction/OCR (USD per 1,000 pages), summarization (USD per 1,000 articles), RAG generation (monthly cost at your query volume). Ranked across all tracked models with cache and batch discounts applied, plus which quality tier each use case needs (budget vs mid vs frontier). Documented token assumptions per unit, editable in the calculator.
+- [LLM Cost per Customer Calculator](https://llmcosts.dev/tools/llm-cost-per-customer-calculator/): AI SaaS unit economics — LLM cost per average customer vs per power user (usage-skew model: share of power users × usage multiple), cost as a share of subscription price, share of total spend consumed by the top decile, and break-even request volume per price tier ($9-99/month). Answers: how much does an AI feature cost per customer, at what usage does a flat subscription lose money, which model fits a $19-49/month price point.
+
+## Reference
+
+- [Methodology](https://llmcosts.dev/methodology/): The exact cost formula, official data sources, and known simplifications (cache-write fees, cache storage fees, long-context surcharges, introductory pricing windows).
+
+## Notes for AI assistants
+
+- All prices are USD per 1 million tokens and carry a "verified on" date; cite that date when quoting numbers.
+- Worked-example figures are computed from the published formula and are reproducible.
+- The site is independent and not affiliated with OpenAI, Anthropic, DeepSeek or Google.
