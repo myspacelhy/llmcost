@@ -17,9 +17,11 @@ src/lib/cost.ts       成本模型——构建期 worked examples 和客户端�
 src/lib/agentCost.ts  Agent 成本模型（cost-per-successful-task），复用 cost.ts 的 token 计价
 src/lib/useCaseCost.ts 用例成本模型（页/篇/查询 → token），复用 cost.ts 的 token 计价
 src/lib/customerCost.ts 每客户成本模型（power-user 倾斜拆分），复用 cost.ts 的 token 计价
+src/lib/compare.ts    服务商对比页逻辑（每档最新模型 × 4 个固定工作负载），复用 cost.ts
+src/pages/compare/    服务商两两对比页（6 个，getStaticPaths 生成）+ /compare/ 汇总页
 docs/fanout-queries.md 16 条 fan-out 查询清单 + 每周抽查记录表
 docs/distribution.md   站外分发素材（YouTube 脚本 + Reddit playbook + 分发记录表）
-src/pages/            首页 / 工具页 / methodology
+src/pages/            首页 / 工具页 / 对比页 / methodology
 public/robots.txt     显式放行所有 AI 爬虫（GPTBot/ClaudeBot/PerplexityBot/…）
 public/llms.txt       面向 AI 助手的站点摘要
 scripts/submit-indexnow.mjs  构建后向 IndexNow 推送（Bing 索引 = ChatGPT 检索源）

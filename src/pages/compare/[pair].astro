@@ -1,0 +1,261 @@
+---
+import Base from '../../layouts/Base.astro';
+import { PRICES_VERIFIED_ON, PRICING_SOURCES } from '../../data/models';
+import { fmtUsd } from '../../lib/cost';
+import {
+  PAIRS, TIERS, TIER_LABEL, WORKLOADS, PROVIDER_TRAITS,
+  tierModel, tierRows, cheapestModel, headlineTier, label, tierSummary,
+} from '../../lib/compare';
+import type { Pair } from '../../lib/compare';
+import { SITE_URL, BRAND } from '../../data/site';
+
+export function getStaticPaths() {
+  return PAIRS.map((pair) => ({ params: { pair: pair.slug }, props: { pair } }));
+}
+
+const { pair } = Astro.props as { pair: Pair };
+const { a, b } = pair;
+
+const rows = tierRows(a.id, b.id);
+const aWins = rows.filter((r) => r.cheaper === 'a').length;
+const bWins = rows.filter((r) => r.cheaper === 'b').length;
+
+// Headline: support chatbot at the shared headline tier.
+const hTier = headlineTier(a.id, b.id);
+const h = rows.find((r) => r.workload.slug === 'support-chatbot' && r.tier === hTier)!;
+const hCheaper = h.cheaper === 'a' ? h.a : h.b;
+const hPricier = h.cheaper === 'a' ? h.b : h.a;
+
+const sharedTiers = TIERS.filter((t) => tierModel(a.id, t) && tierModel(b.id, t));
+const missingTiers = TIERS.filter((t) => !sharedTiers.includes(t));
+
+const cheapest = WORKLOADS.map((w) => ({
+  w,
+  a: cheapestModel(a.id, w.workload),
+  b: cheapestModel(b.id, w.workload),
+}));
+
+const overall = tierSummary(rows, a.id, b.id);
+const sameList = rows.every((r) => r.cheaper === 'tie' || r.diffPct < 3);
+
+const verdict = (r: (typeof rows)[number]) =>
+  r.cheaper === 'tie' ? 'Tie' : `${r.cheaper === 'a' ? a.id : b.id} −${r.diffPct.toFixed(0)}%`;
+
+const calcLink = (modelId: string, w: (typeof WORKLOADS)[number]['workload']) =>
+  '/tools/llm-migration-savings-calculator/?' + new URLSearchParams({
+    from: modelId,
+    req: String(w.requestsPerMonth),
+    calls: String(w.callsPerRequest),
+    in: String(w.inputTokensPerCall),
+    out: String(w.outputTokensPerCall),
+    cache: String(Math.round(w.cacheHitRate * 100)),
+    batch: w.useBatch ? '1' : '0',
+  }).toString();
+
+const hasBatchGap = (a.id === 'DeepSeek') !== (b.id === 'DeepSeek');
+const batchRowCheap = cheapest.find((c) => c.w.slug === 'batch-documents')!;
+
+const hGap = h.cheaper === 'tie' ? ' — effectively the same' : ', ' + h.diffPct.toFixed(0) + '% less';
+
+const faqs = [
+  {
+    q: `Is ${a.id} or ${b.id} cheaper for API usage?`,
+    a: `It depends on the model tier and workload. Comparing each provider's newest model per tier across four standard workloads (prices verified ${PRICES_VERIFIED_ON}), by tier: ${overall}. For a customer-support chatbot at ${TIER_LABEL[hTier].toLowerCase()}, ${label(hCheaper.model)} costs ${fmtUsd(hCheaper.total)}/month versus ${fmtUsd(hPricier.total)}/month for ${label(hPricier.model)}${hGap}.`,
+  },
+  {
+    q: `What is the cheapest ${a.family} model versus the cheapest ${b.family} model for a production agent?`,
+    a: (() => {
+      const c = cheapest.find((x) => x.w.slug === 'agent')!;
+      return `For an agent running 50,000 tasks/month at 5 LLM calls per task, the cheapest ${a.id} option is ${c.a.model.name} at ${fmtUsd(c.a.total)}/month and the cheapest ${b.id} option is ${c.b.model.name} at ${fmtUsd(c.b.total)}/month. Budget models are only a fair comparison if they pass your own eval set: retries and human escalation can erase token savings — see the AI agent cost calculator.`;
+    })(),
+  },
+  {
+    q: `Which pricing differences between ${a.id} and ${b.id} do per-token prices hide?`,
+    a: [...PROVIDER_TRAITS[a.id].map((t) => `${a.id}: ${t}`), ...PROVIDER_TRAITS[b.id].map((t) => `${b.id}: ${t}`)].join(' '),
+  },
+];
+
+if (hasBatchGap) {
+  const ds = a.id === 'DeepSeek' ? batchRowCheap.a : batchRowCheap.b;
+  const other = a.id === 'DeepSeek' ? batchRowCheap.b : batchRowCheap.a;
+  faqs.push({
+    q: `Does the batch API change the ${a.id} vs ${b.id} comparison?`,
+    a: 'Yes. ' + other.model.provider + ' discounts batch requests by 50%, DeepSeek has no batch API. ' +
+      'For an overnight pipeline of 2 million documents/month, the cheapest ' + other.model.provider +
+      ' model with batch (' + other.model.name + ') costs ' + fmtUsd(other.total) + '/month versus ' +
+      fmtUsd(ds.total) + '/month for ' + label(ds.model) + ' at peak-hour prices. ' +
+      (ds.total <= other.total
+        ? 'DeepSeek stays cheaper even without a batch discount, and running the pipeline off-peak halves its cost again.'
+        : 'Off-peak DeepSeek rates are 50% lower (' + fmtUsd(ds.total * 0.5) + '/month for this pipeline), so scheduling it off-peak ' +
+          (ds.total * 0.5 <= other.total ? 'reverses' : 'narrows') + ' the gap.'),
+  });
+}
+
+const pageUrl = `${SITE_URL}/compare/${pair.slug}/`;
+const ym = PRICES_VERIFIED_ON.slice(0, 7);
+const title = `${a.id} vs ${b.id} API Cost: ${a.family} vs ${b.family} on Real Workloads (${ym})`;
+const description = `${a.family} vs ${b.family} API cost on the same workloads, tier by tier. Support chatbot at ${TIER_LABEL[hTier].toLowerCase()}: ${h.a.model.name} ${fmtUsd(h.a.total)}/mo vs ${h.b.model.name} ${fmtUsd(h.b.total)}/mo. By tier: ${overall}. Prices verified ${PRICES_VERIFIED_ON}.`;
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: title,
+    url: pageUrl,
+    description,
+    dateModified: PRICES_VERIFIED_ON,
+    author: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+    about: [a.id, b.id].map((name) => ({ '@type': 'Organization', name })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faqs.map((f) => ({
+      '@type': 'Question',
+      name: f.q,
+      acceptedAnswer: { '@type': 'Answer', text: f.a },
+    })),
+  },
+];
+
+const others = PAIRS.filter((p) => p.slug !== pair.slug);
+const fmtPrice = (n: number) => '$' + (n < 0.01 ? n.toFixed(4) : n.toFixed(2));
+---
+
+<Base {title} {description} {schema}>
+  <h1>{a.id} vs {b.id} API cost: {a.family} vs {b.family} on the same workload</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong> against official provider pricing pages.
+    Formula: <a href="/methodology/">how these numbers are computed</a>.
+  </p>
+
+  <div class="answer-box">
+    <p>
+      <strong>Quick answer:</strong> for a customer-support chatbot (100K conversations/month, 60%
+      prompt-cache hit rate) at {TIER_LABEL[hTier].toLowerCase()},
+      <strong>{label(h.a.model)}</strong> costs <strong>{fmtUsd(h.a.total)}/month</strong> and
+      <strong>{label(h.b.model)}</strong> costs <strong>{fmtUsd(h.b.total)}/month</strong>
+      {h.cheaper === 'tie'
+        ? <> — effectively the same.</>
+        : <> — <strong class="good">{hCheaper.model.provider} is {h.diffPct.toFixed(0)}% cheaper</strong>.</>}
+      By tier across {WORKLOADS.length} workloads: {overall}.
+      {sameList && <>List prices are nearly identical tier for tier, so the deciding costs are the ones per-token prices hide: <a href="#hidden-costs">cache-write, storage and long-context charges</a>.</>}
+    </p>
+  </div>
+
+  <h2>Models compared (newest per tier, USD per 1M tokens)</h2>
+  <table>
+    <thead>
+      <tr><th>Tier</th><th>{a.id}</th><th>Input / cached / output</th><th>{b.id}</th><th>Input / cached / output</th></tr>
+    </thead>
+    <tbody>
+      {TIERS.map((t) => {
+        const ma = tierModel(a.id, t);
+        const mb = tierModel(b.id, t);
+        return (
+          <tr>
+            <td>{TIER_LABEL[t]}</td>
+            <td>{ma ? ma.name : '—'}</td>
+            <td>{ma ? `${fmtPrice(ma.input)} / ${fmtPrice(ma.cachedInput)} / ${fmtPrice(ma.output)}` : 'no model'}</td>
+            <td>{mb ? mb.name : '—'}</td>
+            <td>{mb ? `${fmtPrice(mb.input)} / ${fmtPrice(mb.cachedInput)} / ${fmtPrice(mb.output)}` : 'no model'}</td>
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
+  {missingTiers.length > 0 && (
+    <p class="note">
+      No {missingTiers.map((t) => TIER_LABEL[t].toLowerCase()).join(' or ')} model from{' '}
+      {[a, b].filter((p) => missingTiers.some((t) => !tierModel(p.id, t))).map((p) => p.id).join(' or ')}, so
+      that tier is left out of the head-to-head below.
+    </p>
+  )}
+
+  <h2>Monthly cost by workload, tier by tier</h2>
+  <p>
+    Same workload, same formula, each provider's newest model in the tier. The percentage is how
+    much less the cheaper side pays.
+  </p>
+  {WORKLOADS.map((w) => (
+    <section id={w.slug}>
+      <h3>{w.title}</h3>
+      <p class="note">{w.desc}.</p>
+      <table>
+        <thead>
+          <tr><th>Tier</th><th>{a.id}</th><th>{b.id}</th><th>Cheaper</th></tr>
+        </thead>
+        <tbody>
+          {rows.filter((r) => r.workload.slug === w.slug).map((r) => (
+            <tr>
+              <td>{TIER_LABEL[r.tier]}</td>
+              <td>{r.a.model.name}: {fmtUsd(r.a.total)}</td>
+              <td>{r.b.model.name}: {fmtUsd(r.b.total)}</td>
+              <td class={r.cheaper === 'tie' ? '' : 'good'}>{verdict(r)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  ))}
+
+  <h2>Cheapest option from each provider</h2>
+  <p>Ignoring tiers: the lowest monthly bill each provider can offer for the workload. Check quality on your own eval set before treating a budget model as a substitute.</p>
+  <table>
+    <thead>
+      <tr><th>Workload</th><th>Cheapest {a.id}</th><th>Cheapest {b.id}</th></tr>
+    </thead>
+    <tbody>
+      {cheapest.map((c) => (
+        <tr>
+          <td>{c.w.title}</td>
+          <td class={c.a.total <= c.b.total ? 'good' : ''}>{c.a.model.name}: {fmtUsd(c.a.total)}</td>
+          <td class={c.b.total < c.a.total ? 'good' : ''}>{c.b.model.name}: {fmtUsd(c.b.total)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <h2 id="hidden-costs">Pricing differences the per-token price hides</h2>
+  {[a, b].map((p) => (
+    <section>
+      <h3>{p.id}</h3>
+      <ul>
+        {PROVIDER_TRAITS[p.id].map((t) => <li>{t}</li>)}
+      </ul>
+    </section>
+  ))}
+  <p class="note">
+    These charges are not in the monthly figures above; see <a href="/methodology/">known simplifications</a>.
+  </p>
+
+  <h2>Run it with your own workload</h2>
+  <p>
+    The numbers above use fixed workload profiles. Open the
+    <a href={calcLink(h.a.model.id, WORKLOADS[0]!.workload)}>migration savings calculator with {h.a.model.name} as the baseline</a>
+    or <a href={calcLink(h.b.model.id, WORKLOADS[0]!.workload)}>with {h.b.model.name}</a>,
+    then change the volume, token mix and cache hit rate to match yours. For agents, the
+    <a href="/tools/ai-agent-cost-calculator/">AI agent cost calculator</a> adds retries and
+    human-escalation cost.
+  </p>
+
+  <h2>Frequently asked questions</h2>
+  {faqs.map((f) => (
+    <section>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </section>
+  ))}
+
+  <h2>Other provider comparisons</h2>
+  <ul>
+    {others.map((p) => (
+      <li><a href={`/compare/${p.slug}/`}>{p.a.id} vs {p.b.id}</a></li>
+    ))}
+  </ul>
+  <p class="note">
+    Sources: {PRICING_SOURCES.map((s, i) => (
+      <>{i > 0 && ' · '}<a href={s.url} rel="nofollow">{s.name}</a></>
+    ))}.
+  </p>
+</Base>

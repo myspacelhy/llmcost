@@ -1,0 +1,50 @@
+---
+import Base from '../../layouts/Base.astro';
+import { PRICES_VERIFIED_ON } from '../../data/models';
+import { fmtUsd } from '../../lib/cost';
+import { PAIRS, TIER_LABEL, tierRows, headlineTier, tierSummary } from '../../lib/compare';
+
+const pairs = PAIRS.map((p) => {
+  const rows = tierRows(p.a.id, p.b.id);
+  const tier = headlineTier(p.a.id, p.b.id);
+  const h = rows.find((r) => r.workload.slug === 'support-chatbot' && r.tier === tier)!;
+  return {
+    ...p, tier, h,
+    summary: tierSummary(rows, p.a.id, p.b.id),
+  };
+});
+
+const title = `LLM API Cost Comparisons by Provider: OpenAI, Anthropic, Google, DeepSeek (${PRICES_VERIFIED_ON.slice(0, 7)})`;
+const description = `Head-to-head API cost comparisons between OpenAI, Anthropic, Google and DeepSeek on the same production workloads, model tier by model tier. Prices verified ${PRICES_VERIFIED_ON}.`;
+---
+
+<Base {title} {description}>
+  <h1>LLM API cost comparisons by provider</h1>
+  <p class="verified">
+    Prices verified <strong>{PRICES_VERIFIED_ON}</strong>. Formula: <a href="/methodology/">methodology</a>.
+  </p>
+  <p>
+    Per-token price lists do not tell you which provider is cheaper for <em>your</em> workload.
+    Each comparison below prices the same four workloads (support chatbot, RAG feature, production
+    agent, batch document pipeline) on each provider's newest model per tier.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Comparison</th><th>Support chatbot (tier)</th><th>Cheaper, by tier (4 workloads each)</th></tr>
+    </thead>
+    <tbody>
+      {pairs.map((p) => (
+        <tr>
+          <td><a href={`/compare/${p.slug}/`}>{p.a.id} vs {p.b.id}</a></td>
+          <td>{p.h.a.model.name} {fmtUsd(p.h.a.total)} vs {p.h.b.model.name} {fmtUsd(p.h.b.total)} ({TIER_LABEL[p.tier].toLowerCase()})</td>
+          <td>{p.summary}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+  <p class="note">
+    Monthly cost at 100,000 conversations/month, 2 calls each, 1,200 input / 300 output tokens per
+    call, 60% prompt-cache hit rate. Tier verdicts count which provider is cheaper on each of the four workloads.
+  </p>
+</Base>
