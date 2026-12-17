@@ -1,5 +1,6 @@
 ---
 import { SITE_URL, BRAND, TAGLINE } from '../data/site';
+import { PRICES_VERIFIED_ON } from '../data/models';
 
 interface Props {
   title: string;
@@ -18,6 +19,19 @@ const baseSchema = {
   url: SITE_URL,
   description: TAGLINE,
 };
+
+// Every page's content is driven by the price data, so the page counts as
+// modified whenever prices are re-verified. Search engines and AI answer
+// engines read dateModified as a freshness signal.
+const pageSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: title,
+  url: canonical,
+  description,
+  dateModified: PRICES_VERIFIED_ON,
+  isPartOf: { '@type': 'WebSite', name: BRAND, url: SITE_URL },
+};
 ---
 
 <!doctype html>
@@ -35,6 +49,7 @@ const baseSchema = {
     <meta property="og:url" content={canonical} />
     <meta property="og:type" content="website" />
     <script type="application/ld+json" set:html={JSON.stringify(baseSchema)} />
+    <script type="application/ld+json" set:html={JSON.stringify(pageSchema)} />
     {schema.map((s) => <script type="application/ld+json" set:html={JSON.stringify(s)} />)}
   </head>
   <body>

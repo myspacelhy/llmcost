@@ -66,6 +66,7 @@ const schema = [
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
     description: `Free model picker that prices LLM use cases in natural units: document extraction (USD per 1,000 pages), summarization (USD per 1,000 articles) and RAG generation (monthly cost at your query volume), ranked across OpenAI, Anthropic, DeepSeek and Google models with cache and batch discounts applied. Prices verified ${PRICES_VERIFIED_ON}.`,
     publisher: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+    dateModified: PRICES_VERIFIED_ON,
   },
   {
     '@context': 'https://schema.org',
