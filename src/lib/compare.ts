@@ -71,7 +71,8 @@ export const PROVIDER_TRAITS: Record<Provider, string[]> = {
   ],
   Google: [
     'Batch API at 50% off, applied on top of cached-input rates.',
-    'Context caching adds a storage fee ($4.50 per 1M tokens per hour on Pro models) on top of the cache-read price.',
+    'Gemini 3.x context caching adds a storage fee ($4.50 per 1M tokens per hour on 3.1 Pro) on top of the cache-read price; Gemini 4 models have no storage fee.',
+    'From 2027-01-12, cache writes on all Gemini 4 models cost 1.25× the base input rate.',
     'Gemini 3.1 Pro bills prompts above 200K tokens at higher rates; Gemini 3.8 Flash doubled to $1.50/$7.50 on 2027-01-01.',
   ],
   DeepSeek: [
@@ -82,9 +83,25 @@ export const PROVIDER_TRAITS: Record<Provider, string[]> = {
   ],
 };
 
-/** Newest model per provider and tier. MODELS lists each provider's models newest first. */
+/**
+ * The model that represents each provider in each tier on the /compare/ pages.
+ * Chosen explicitly (current generation, closest list price to the other
+ * providers' picks) so that adding a model to models.ts never silently changes
+ * a comparison. A missing tier means the provider has no model in that tier.
+ */
+export const TIER_PICKS: Record<Provider, Partial<Record<Tier, string>>> = {
+  OpenAI: { frontier: 'gpt-6.3-astra', mid: 'gpt-6.2-sol', budget: 'gpt-6-luna' },
+  Anthropic: { frontier: 'claude-fable-5.2', mid: 'claude-sonnet-5.6', budget: 'claude-haiku-5.5' },
+  Google: { frontier: 'gemini-4-carbon', mid: 'gemini-4-hydrogen', budget: 'gemini-3.1-flash-lite' },
+  DeepSeek: { mid: 'deepseek-v4-pro', budget: 'deepseek-flash' },
+};
+
 export function tierModel(provider: Provider, tier: Tier): ModelPricing | undefined {
-  return MODELS.find((m) => m.provider === provider && m.tier === tier);
+  const id = TIER_PICKS[provider][tier];
+  if (!id) return undefined;
+  const m = MODELS.find((x) => x.id === id);
+  if (!m || m.provider !== provider || m.tier !== tier) throw new Error(`TIER_PICKS: bad pick ${id} for ${provider}/${tier}`);
+  return m;
 }
 
 export function cheapestModel(provider: Provider, w: Workload): { model: ModelPricing; total: number } {

@@ -2,7 +2,7 @@
 // PRICES_VERIFIED_ON is surfaced on every page that renders this data — AI
 // engines weight content freshness heavily, so bump it on every re-check even
 // when nothing changed.
-export const PRICES_VERIFIED_ON = '2026-12-16';
+export const PRICES_VERIFIED_ON = '2027-01-01';
 
 export interface ModelPricing {
   id: string;
@@ -81,6 +81,12 @@ export const MODELS: ModelPricing[] = [
     contextK: 1000, tier: 'frontier',
   },
   {
+    id: 'claude-opus-5.6', provider: 'Anthropic', name: 'Claude Opus 5.6',
+    input: 4.0, output: 20.0, cachedInput: 0.2, batchDiscount: 0.5,
+    contextK: 1000, tier: 'frontier',
+    notes: 'Fast Mode is billed at $8/$40.',
+  },
+  {
     id: 'claude-opus-5.5', provider: 'Anthropic', name: 'Claude Opus 5.5',
     input: 4.0, output: 20.0, cachedInput: 0.2, batchDiscount: 0.5,
     contextK: 1000, tier: 'frontier',
@@ -90,6 +96,11 @@ export const MODELS: ModelPricing[] = [
     id: 'claude-opus-4.8', provider: 'Anthropic', name: 'Claude Opus 4.8',
     input: 5.0, output: 25.0, cachedInput: 0.5, batchDiscount: 0.5,
     contextK: 1000, tier: 'frontier',
+  },
+  {
+    id: 'claude-sonnet-5.6', provider: 'Anthropic', name: 'Claude Sonnet 5.6',
+    input: 2.0, output: 10.0, cachedInput: 0.1, batchDiscount: 0.5,
+    contextK: 1000, tier: 'mid',
   },
   {
     id: 'claude-sonnet-5.5', provider: 'Anthropic', name: 'Claude Sonnet 5.5',
@@ -136,11 +147,31 @@ export const MODELS: ModelPricing[] = [
   },
 
   // ── Google ──────────────────────────────────────────────────────────────
+  // Gemini 4 models: implicit caching, no storage fee. From 2027-01-12 cache
+  // writes on all Gemini 4 models cost 1.25x the base input rate.
   {
-    id: 'gemini-3.1-pro', provider: 'Google', name: 'Gemini 3.1 Pro',
+    id: 'gemini-4-carbon', provider: 'Google', name: 'Gemini Carbon',
+    input: 4.0, output: 20.0, cachedInput: 0.2, batchDiscount: 0.5,
+    contextK: 1000, tier: 'frontier',
+    notes: 'Model ID gemini-4-carbon. Implicit caching only. From 2027-01-12 cache writes cost 1.25x the input rate.',
+  },
+  {
+    id: 'gemini-4-neon', provider: 'Google', name: 'Gemini Neon',
+    input: 3.0, output: 15.0, cachedInput: 0.15, batchDiscount: 0.5,
+    contextK: 1000, tier: 'frontier',
+    notes: 'Model ID gemini-4-neon. From 2027-01-12 cache writes cost 1.25x the input rate.',
+  },
+  {
+    id: 'gemini-4-hydrogen', provider: 'Google', name: 'Gemini Hydrogen',
+    input: 1.5, output: 7.5, cachedInput: 0.075, batchDiscount: 0.5,
+    contextK: 1000, tier: 'mid',
+    notes: 'Model ID gemini-4-hydrogen. From 2027-01-12 cache writes cost 1.25x the input rate.',
+  },
+  {
+    id: 'gemini-3.1-pro', provider: 'Google', name: 'Gemini 3.1 Pro Preview',
     input: 2.0, output: 12.0, cachedInput: 0.2, batchDiscount: 0.5,
     contextK: 1000, tier: 'mid',
-    notes: 'Prompts above 200K tokens are billed at $4/$18. Context caching adds a $4.50/1M-tokens/hour storage fee.',
+    notes: 'Preview model. Prompts above 200K tokens are billed at $4/$18. Context caching adds a $4.50/1M-tokens/hour storage fee.',
   },
   {
     id: 'gemini-3.8-flash', provider: 'Google', name: 'Gemini 3.8 Flash',
