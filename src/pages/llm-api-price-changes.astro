@@ -1,0 +1,145 @@
+---
+import Base from '../layouts/Base.astro';
+import { PRICES_VERIFIED_ON } from '../data/models';
+import { PRICE_CHANGES, type PriceChange, type ChangeKind } from '../data/price-changes';
+import { SITE_URL, BRAND } from '../data/site';
+
+// Built at least weekly by the price check, so "today" is at most a week stale.
+const today = new Date().toISOString().slice(0, 10);
+const upcoming = PRICE_CHANGES.filter((c) => c.date > today).sort((a, b) => a.date.localeCompare(b.date));
+const past = PRICE_CHANGES.filter((c) => c.date <= today);
+
+const KIND_LABEL: Record<ChangeKind, string> = {
+  increase: 'Increase',
+  decrease: 'Decrease',
+  restructure: 'Restructured',
+  cancelled: 'Scheduled change cancelled',
+};
+const KIND_CLASS: Record<ChangeKind, string> = { increase: 'bad', decrease: 'good', restructure: '', cancelled: '' };
+
+const when = (c: PriceChange) =>
+  c.detectedBetween
+    ? `Between ${c.detectedBetween[0]} and ${c.detectedBetween[1]}`
+    : c.date;
+
+const latest = past[0];
+const title = 'LLM API Price Changes — OpenAI, Claude, Gemini & DeepSeek Pricing Log';
+const description = `Every LLM API price change we have confirmed on official pricing pages: increases, cuts, restructures and scheduled changes for OpenAI, Anthropic, Google and DeepSeek. Last checked ${PRICES_VERIFIED_ON}.`;
+
+const plain = (c: PriceChange) =>
+  `${c.provider} ${c.models} (${when(c)}): ${c.summary}${c.before ? ` Before: ${c.before}; after: ${c.after}.` : ''}`;
+
+const faq = [
+  {
+    q: 'What is the most recent LLM API price change?',
+    a: latest ? plain(latest) : 'None recorded yet.',
+  },
+  {
+    q: 'Which LLM API price changes are scheduled?',
+    a: upcoming.length
+      ? upcoming.map((c) => `${c.date}: ${c.provider} ${c.models} — ${c.summary}`).join(' ')
+      : `No scheduled changes were listed on the official pricing pages as of ${PRICES_VERIFIED_ON}.`,
+  },
+  {
+    q: 'How often is this log updated?',
+    a: `We re-check the official OpenAI, Anthropic, Google and DeepSeek pricing pages every week and record only changes confirmed there. Last check: ${PRICES_VERIFIED_ON}. Where a provider does not publish an effective date, we give the window between two of our checks.`,
+  },
+];
+
+const schema = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    headline: title,
+    dateModified: PRICES_VERIFIED_ON,
+    author: { '@type': 'Organization', name: BRAND, url: SITE_URL },
+    description,
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  },
+];
+---
+
+<Base {title} {description} {schema}>
+  <h1>LLM API price changes</h1>
+  <p class="verified">
+    Last checked <strong>{PRICES_VERIFIED_ON}</strong> against the official
+    <a href="https://developers.openai.com/api/docs/pricing" rel="nofollow">OpenAI</a>,
+    <a href="https://platform.claude.com/docs/en/about-claude/pricing" rel="nofollow">Anthropic</a>,
+    <a href="https://aistudio.google.com/docs/pricing" rel="nofollow">Google</a> and
+    <a href="https://api-docs.deepseek.com/quick_start/pricing" rel="nofollow">DeepSeek</a> pricing pages. Checked weekly.
+  </p>
+
+  {latest && (
+    <div class="answer-box">
+      <p>
+        <strong>Latest change:</strong> {latest.provider} {latest.models}, {when(latest)} —{' '}
+        {latest.summary}
+        {latest.before && <> <strong>{latest.before}</strong> → <strong>{latest.after}</strong>.</>}
+        {upcoming.length > 0 && <> {upcoming.length} more {upcoming.length === 1 ? 'change is' : 'changes are'} scheduled (<a href="#scheduled">see below</a>).</>}
+      </p>
+    </div>
+  )}
+
+  {upcoming.length > 0 && (
+    <>
+      <h2 id="scheduled">Scheduled changes</h2>
+      <table>
+        <thead><tr><th>Effective</th><th>Provider</th><th>Models</th><th>Change</th></tr></thead>
+        <tbody>
+          {upcoming.map((c) => (
+            <tr>
+              <td>{c.date}</td>
+              <td>{c.provider}</td>
+              <td>{c.models}</td>
+              <td><span class={KIND_CLASS[c.kind]}>{KIND_LABEL[c.kind]}.</span> {c.summary} <a href={c.source} rel="nofollow">Source</a></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )}
+
+  <h2>Change log</h2>
+  <p>Prices are USD per 1M tokens, shown as input / output. Newest first.</p>
+  <table>
+    <thead><tr><th>When</th><th>Provider</th><th>Models</th><th>Change</th><th>Before → after</th></tr></thead>
+    <tbody>
+      {past.map((c) => (
+        <tr>
+          <td>{when(c)}</td>
+          <td>{c.provider}</td>
+          <td>{c.models}</td>
+          <td><span class={KIND_CLASS[c.kind]}>{KIND_LABEL[c.kind]}.</span> {c.summary} <a href={c.source} rel="nofollow">Source</a></td>
+          <td>{c.before ? <>{c.before} → {c.after}</> : '—'}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+
+  <h2>What this means for your bill</h2>
+  <p>
+    Every calculator on this site already uses the current prices. To see what a change does to a specific
+    workload, run it through the <a href="/tools/llm-migration-savings-calculator/">migration calculator</a> or
+    the <a href="/compare/">provider comparisons</a>. Surcharges that per-token prices hide (cache writes, cache
+    storage, long-context rates, peak hours) are listed in the <a href="/methodology/">methodology</a>.
+  </p>
+
+  <h2>How we record changes</h2>
+  <ul>
+    <li>Only changes confirmed on the provider's own pricing page are listed.</li>
+    <li>When the provider publishes an effective date, we use it. When it does not, we show the window between the last check that saw the old price and the first check that saw the new one.</li>
+    <li>New model launches are not price changes and are not listed here; they appear in the calculators once they have stable public pricing.</li>
+  </ul>
+
+  <h2>FAQ</h2>
+  {faq.map((f) => (
+    <>
+      <h3>{f.q}</h3>
+      <p>{f.a}</p>
+    </>
+  ))}
+</Base>
