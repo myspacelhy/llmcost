@@ -72,7 +72,7 @@ export const PROVIDER_TRAITS: Record<Provider, string[]> = {
   Google: [
     'Batch API at 50% off, applied on top of cached-input rates.',
     'Context caching adds a storage fee ($4.50 per 1M tokens per hour on Pro models) on top of the cache-read price.',
-    'Gemini 3.1 Pro bills prompts above 200K tokens at higher rates; Gemini 3.8 Flash rises from $0.75/$3.75 to $1.50/$7.50 on 2027-01-01.',
+    'Gemini 3.1 Pro bills prompts above 200K tokens at higher rates; Gemini 3.8 Flash doubled to $1.50/$7.50 on 2027-01-01.',
   ],
   DeepSeek: [
     'No batch API: batch-eligible workloads get no 50% discount.',

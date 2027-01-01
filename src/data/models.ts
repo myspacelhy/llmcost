@@ -144,9 +144,9 @@ export const MODELS: ModelPricing[] = [
   },
   {
     id: 'gemini-3.8-flash', provider: 'Google', name: 'Gemini 3.8 Flash',
-    input: 0.75, output: 3.75, cachedInput: 0.075, batchDiscount: 0.5,
+    input: 1.5, output: 7.5, cachedInput: 0.15, batchDiscount: 0.5,
     contextK: 1000, tier: 'mid',
-    notes: 'Price rises to $1.50/$7.50 (cache $0.15) on 2027-01-01.',
+    notes: 'Price doubled on 2027-01-01 (was $0.75/$3.75). Context caching adds a $1.00/1M-tokens/hour storage fee.',
   },
   {
     id: 'gemini-3.1-flash-lite', provider: 'Google', name: 'Gemini 3.1 Flash-Lite',
